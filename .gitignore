@@ -1,0 +1,27 @@
+# deps / build
+node_modules/
+dist/
+*.log
+
+# secrets & credentials — NEVER commit (public repo)
+.env
+.env.*
+!.env.example
+credentials*.json
+token*.json
+*.token
+client_secret*.json
+oauth*.json
+
+# account data & fetched mail — NEVER commit
+accounts*.json
+*-accounts.json
+mail-dump/
+attachments/
+downloads/
+*.eml
+*.mbox
+
+# os / editor
+.DS_Store
+.vscode/
