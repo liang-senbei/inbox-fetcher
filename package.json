@@ -6,7 +6,10 @@
   "license": "MIT",
   "main": "src/index.js",
   "scripts": {
-    "start": "node src/index.js"
+    "start": "node src/index.js",
+    "serve": "node src/server.js",
+    "smoke": "node smoke.mjs",
+    "test": "node test/normalize.test.mjs && node test/account.test.mjs"
   },
   "keywords": [
     "imap",
@@ -16,5 +19,9 @@
     "mail.com",
     "inbox",
     "oauth2"
-  ]
+  ],
+  "dependencies": {
+    "imapflow": "^1.6.3",
+    "mailparser": "^3.9.14"
+  }
 }
