@@ -8,7 +8,7 @@
 - **技术栈**：Node.js **v22**（ESM）。**`imapflow`**（IMAP 传输/XOAUTH2/流式）**+ `mailparser`**（RFC822→统一结构含附件）。HTTP 服务用 Node 内置 `http`，OAuth 用内置 `fetch`——**零额外依赖**（仅 imapflow+mailparser）。对齐同组 `mail-apppassword-imap`。
 - **这个 agent 负责**：从零实现这个收件服务本身。
 - **两种入口**：
-  - **HTTP 服务（主）**：`npm install` → `npm run serve`（默认 `:8787`，`PORT` 可改）。端点：`GET /`(网页表单) `GET /health` `GET /api/types`(每种所需字段) `GET /api/<email>----<secret>?email_type=<type>`(复刻 ms.lqqq.cc 的 drop-in) `GET|POST /api/mail`(干净 JSON API，POST body 传凭据不进 URL)。旋钮：`folder`(默认 INBOX，`all`=全部)、`limit`(默认 20，`0`/`all`=不限)、`since`(ISO 或 7d/24h/30m)、`with_attachments=1`。
+  - **HTTP 服务（主）**：`npm install` → `npm run serve`（默认 `:8787`，`PORT` 可改）。端点：`GET /`(网页表单) `GET /health` `GET /api/types`(每种所需字段) `GET /api/<email>----<secret>?email_type=<type>`(复刻 ms.lqqq.cc 的 drop-in) `GET|POST /api/mail`(干净 JSON API，POST body 传凭据不进 URL) `POST /api/check`(**批量验号**：`{email_type,text:"email pw\n..."}` 或 `{accounts:[...]}` → `{total,alive,dead,results[{email,ok,inbox|error}]}`，并发 10、单请求≤200)。旋钮：`folder`(默认 INBOX，`all`=全部)、`limit`(默认 20，`0`/`all`=不限)、`since`(ISO 或 7d/24h/30m)、`with_attachments=1`。**`/api/mail` 返回按时间倒序(newest first)**。
   - **CLI（次）**：① `.env` 模式 `npm start`（读固定账号；`--provider/--folder/--since/--limit/--json/--out/--save-attachments/--list-folders/--no-dedupe`）。② **命令行直取**（不走 .env/不起服务，给外部集成用）：`node src/index.js fetch --type gmail --email x --secret <app_pw> [--folder INBOX|all --limit 20 --since 7d --json]`；微软 OAuth 用 `--refresh-token --client-id`。冒烟 `npm run smoke -- gmail`。
   - **集成文档**：`docs/API.md`（HTTP API + 命令行 + 当库 import 三种，含 curl/Node/Python/Go 示例）——给 n1 之类外部项目调用。
 - **部署（线上·公网·开源·无鉴权，2026-07-29 上线）**：
@@ -36,7 +36,14 @@
   - mail.com → 真 imap.mail.com，假密码 → **401 `authentication failed`**（basic 可达）。
   - 微软 OAuth → 真 login.microsoftonline.com，假 refresh_token → MS 返 `AADSTS9002313` → **401**（令牌铸造代码确实在跟微软对话）。
 - **成功拉真信已验 ✅**：[[cc-mail-apppassword]] 给的一个 alive Gmail 测试号，经**公网 hk13 端点** `POST /api/mail`（INBOX + folder=all）真拉到信（200，含附件识别）。三家链路 + Gmail 成功路全通。（测试号具体值不入库，见 [[cc-mail-apppassword]] 的 mail-credentials.json）
-- **UI 已改版 ✅**：`src/index.html`（server 从文件读，非内联）——Threads/Telegram 风格：分段选择器、渐变头像消息流、明暗主题切换、加载/空/错误态、附件 chips。
+- **UI 功能全清单 ✅**（`src/index.html`，server 从文件读，非内联；桌面 app 瘦客户端自动获得）：
+  - Threads/Telegram 风格；**中英文切换**(中/EN，localStorage 记忆)；明暗主题切换。
+  - **收件**：分段类型选择器、卡密一键解析(粘贴 `email----secret...` → 按邮箱域名自动判类型+拆字段填表)、示例 hover 提示、**最近 3 个邮箱记忆**(localStorage，**只存邮箱+类型不存密码**)、渐变头像消息流。
+  - **点邮件看详情**：右侧滑入阅读面板，HTML 正文放 **sandbox iframe**(禁脚本防 XSS)，纯文本回退，附件 chips。数据来自列表请求(含 text/html)，点击零延迟。
+  - **批量验号 tab**：三类型(gmail/outlook/mail.com)、粘贴多行、**客户端每 50 个自动分批**(绕 200 上限)、**进度条+实时行**、**导出可用/失效为 TXT/CSV**。
+  - 认证失败(401/Invalid credentials)显示中英文友好提示(2FA/应用密码/封号)。
+- **邮件排序 ✅**：`/api/mail` 按 date 降序(newest first)返回，UI/API 一致(IMAP 原始是序号升序=旧在前，已修)。
+- **命令行直取 + 集成文档 ✅**：`node src/index.js fetch --type --email --secret ...`(不走 .env/不起服务)；`docs/API.md`(HTTP/CLI/库 三种接入 + curl/Node/Python/Go 示例)。
 - **已上线 ✅**：**https://inbox.omggrow.com**（Cloudflare Tunnel + HTTPS，systemd 持久化，见 §1 部署）。
 - **桌面 app 已做 ✅**（组长定：把 inbox-fetcher 打成桌面 app）：`desktop/` = 轻客户端 Electron（`contextIsolation/sandbox/nodeIntegration:false`，只 loadURL 首方 https，外链走系统浏览器）——**故意做成瘦客户端**：收信在服务端(hk13)做，用户本机网络封 993 也不影响。图标 `desktop/build/icon.png`（组长给的图，从 dfhz 取的，转 1024² png，electron-builder 生成各平台图标）。版本号 `desktop/package.json` `version`，窗口标题显示 `v1.0.0`。构建：`cd desktop && npm i && npm run dist:linux|dist:win|dist:mac`（**dmg 只能在 mac 上打**）。**多平台发布 = GitHub Actions**（`.github/workflows/desktop-release.yml`，push `v*` tag 触发，在 ubuntu/windows/macos 三 runner 上打 exe/dmg/AppImage+deb → GitHub Releases）。已推 `v1.0.0` tag 触发首发。本地已验 Linux AppImage(104M) 打出 + 启动不崩。
 - **待办**：

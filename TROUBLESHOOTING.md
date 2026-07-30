@@ -106,4 +106,26 @@
 
 - **坑**：electron-builder 生成的 Linux 可执行文件名 = package.json 的 **`name`**(`inbox-fetcher-desktop`),不是 `productName`。已用 `executableName: inbox-fetcher` 覆盖。别拿 `productName` 去 find 二进制（会找不到/误匹配 .so）。
 
+## 运营/功能类（2026-07-30 用户实测反馈时定的）
+
+- **症状**：用户在网页填号"取不了邮件"/批量验号大批 ❌，怀疑是 bug。
+  **根因**：**不是工具的问题**——是 Gmail 账号本身被 Google 拒登：账号被封/challenge、应用专用密码失效或填错、没开两步验证、或填的是占位符(如 `specificpassword`)。Gmail 回 `Invalid credentials (AUTHENTICATIONFAILED)`。批量买/注册的 Gmail 死亡率高(实测用户给的 37 个 → 32 活 5 死)。
+  **判定/修法**：同一服务用**已知活号**(如 [[cc-mail-apppassword]] 的 heanghoch0)能成功收信 → 证明服务正常，问题在账号。让用户换活号(2FA 开 + 重生成 app 密码 + 账号没被封)。诊断可直接 `POST /api/check` 批量验。
+
+- **症状**：邮件列表**旧的在前、新的在后**。
+  **根因**：IMAP 按**序号升序**返回(序号小=旧邮件)，没排序就是旧→新。
+  **修法**：`server.js fetchMail` 收集后 `sort` by `date` 降序(缺 date 用 uid 兜底) → newest first。
+
+- **症状**：批量验号账号一多，请求超时/被切断(524)。
+  **根因**：单个 `/api/check` 请求账号太多 → 耗时超 **Cloudflare 100s 超时**；且服务端设了单请求 ≤200。
+  **修法**：**客户端每 50 个自动分批**顺序发(`src/index.html` check-go)，绕开 200 上限也避开 CF 超时；每批快返回 + 实时进度。
+
+- **症状**：担心邮件 HTML 正文里的脚本/追踪像素在页面执行。
+  **根因**：邮件 html 直接 `innerHTML` = XSS/隐私风险。
+  **修法**：详情面板 html 放 **`<iframe sandbox>`**(不加 `allow-scripts`/`allow-same-origin`) + `srcdoc`，脚本跑不了也碰不到父页面；纯文本回退 `<pre>`。
+
+- **症状**：微软号批量验号大批失败(即使密码对)。
+  **根因**：微软多数租户**禁了 IMAP basic auth** → `email----password` 登不进。
+  **修法**：微软要用 **OAuth 卡**(`email----password----refresh_token----client_id`)才验得过；纯 basic 大概率 dead，这是微软限制非工具问题。
+
 （后续踩到新坑往下追加。）
