@@ -50,3 +50,4 @@ publish:
   provider: github
   owner: liang-senbei
   repo: inbox-fetcher
+  releaseType: release   # publish directly (electron-builder defaults to draft)

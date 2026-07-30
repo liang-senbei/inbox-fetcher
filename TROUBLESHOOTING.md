@@ -86,4 +86,24 @@
   **根因**：ssh 等远程 channel 关闭,后台 daemon 即使重定向了 std流,ssh 有时仍等；`setsid` 分离进程但 ssh 会话本身可能不退。
   **修法**：给启动 ssh 套 **`timeout 12 ssh ...`**——`setsid` 已把 server 脱离,ssh 被 timeout 杀掉不影响 server 继续跑;再用**另一条** ssh 做健康检查。别把 launch 和 health-check 放同一条 ssh。
 
+## 桌面 app / 发布类（2026-07-30 打包 Electron 时踩的）
+
+- **症状**：cloudflared 隧道起不来,日志刷 `failed to dial to edge with quic: timeout: no recent network activity`,`error code 1033`(Cloudflare 找不到 origin)。
+  **根因**：cloudflared 默认走 **QUIC(UDP 7844)**,hk13 出站 UDP 7844 被封。
+  **修法**：`cloudflared tunnel run --protocol http2`(走 TCP)。systemd unit 里已带。
+
+- **症状**：CI/electron-builder 打 **deb** 失败:`Please specify project homepage / author 'email' / Linux .deb package maintainer`。（AppImage 能过,deb 卡住 → 整个 job 失败）。
+  **根因**：fpm 打 deb 要这三样元数据,缺了就报错。
+  **修法**：`desktop/package.json` 加 `homepage` + `author:{name,email}`;`electron-builder.yml` 的 `linux.maintainer`。
+
+- **症状**：CI 成功、release 有全部产物,但用户在 Releases 页看不到 / 下载链接 404。
+  **根因**：**electron-builder 建的 GitHub Release 默认是 draft(草稿)**,不公开。
+  **修法**：`electron-builder.yml` 的 `publish.releaseType: release`(直接公开);或事后 `gh release edit <tag> --draft=false`。
+
+- **症状**：本机(root)`xvfb-run electron .` 启动报 D-Bus 错 / sandbox 拒绝。
+  **根因**：root 跑 Electron 要 `--no-sandbox`;headless 无 D-Bus(报错但无害)。
+  **修法**：本机冒烟用 `--no-sandbox --disable-gpu`;真机(非 root)不受影响。别据此判 app 坏了。
+
+- **坑**：electron-builder 生成的 Linux 可执行文件名 = package.json 的 **`name`**(`inbox-fetcher-desktop`),不是 `productName`。已用 `executableName: inbox-fetcher` 覆盖。别拿 `productName` 去 find 二进制（会找不到/误匹配 .so）。
+
 （后续踩到新坑往下追加。）
