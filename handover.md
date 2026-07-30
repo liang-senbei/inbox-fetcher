@@ -36,11 +36,10 @@
   - 微软 OAuth → 真 login.microsoftonline.com，假 refresh_token → MS 返 `AADSTS9002313` → **401**（令牌铸造代码确实在跟微软对话）。
 - **成功拉真信已验 ✅**：[[cc-mail-apppassword]] 给的一个 alive Gmail 测试号，经**公网 hk13 端点** `POST /api/mail`（INBOX + folder=all）真拉到信（200，含附件识别）。三家链路 + Gmail 成功路全通。（测试号具体值不入库，见 [[cc-mail-apppassword]] 的 mail-credentials.json）
 - **UI 已改版 ✅**：`src/index.html`（server 从文件读，非内联）——Threads/Telegram 风格：分段选择器、渐变头像消息流、明暗主题切换、加载/空/错误态、附件 chips。
-- **已上线 ✅**：见 §1 部署（http://149.88.68.193:8787，公网开源无鉴权）。
+- **已上线 ✅**：**https://inbox.omggrow.com**（Cloudflare Tunnel + HTTPS，systemd 持久化，见 §1 部署）。
+- **桌面 app 已做 ✅**（组长定：把 inbox-fetcher 打成桌面 app）：`desktop/` = 轻客户端 Electron（`contextIsolation/sandbox/nodeIntegration:false`，只 loadURL 首方 https，外链走系统浏览器）——**故意做成瘦客户端**：收信在服务端(hk13)做，用户本机网络封 993 也不影响。图标 `desktop/build/icon.png`（组长给的图，从 dfhz 取的，转 1024² png，electron-builder 生成各平台图标）。版本号 `desktop/package.json` `version`，窗口标题显示 `v1.0.0`。构建：`cd desktop && npm i && npm run dist:linux|dist:win|dist:mac`（**dmg 只能在 mac 上打**）。**多平台发布 = GitHub Actions**（`.github/workflows/desktop-release.yml`，push `v*` tag 触发，在 ubuntu/windows/macos 三 runner 上打 exe/dmg/AppImage+deb → GitHub Releases）。已推 `v1.0.0` tag 触发首发。本地已验 Linux AppImage(104M) 打出 + 启动不崩。
 - **待办**：
-  1. **持久化**：hk13 无守护，重启不自动拉起 → 视需要加 systemd unit / `@reboot`。
-  2. **组长其它需求（疑似另一个项目）**：exe/dmg/Linux 下载图标改成用户给的图 + 版本号写进「本地应用」——**inbox-fetcher 是无头服务/CLI，没有桌面构建**，这几条更像 `omggrow-ai-browser` 桌面 app（cc:omggrow-ai-browser 属主）。待组长确认是给 omggrow 还是要把 inbox-fetcher 也打成桌面 app。
-  3. 视需要：`temp_api` 临时邮箱类型、超大邮箱增量游标(last-UID)、附件落盘规整、公网加限流。
+  1. 视需要：`temp_api` 临时邮箱类型、超大邮箱增量游标(last-UID)、附件落盘规整、公网加限流、桌面 app 改自包含（本机跑 server，需本机 993 通）。
 
 ## 3. 读写信息在哪
 

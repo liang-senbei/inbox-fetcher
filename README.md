@@ -5,11 +5,16 @@ Read **all** mail from **mail.com**, **Microsoft** (Outlook / Hotmail / Live) an
 message back in one consistent shape. Modeled on services like `ms.lqqq.cc`, with a
 Gmail reader added.
 
-Two ways to use it:
+Three ways to use it:
 
-- **HTTP service** (`npm run serve`) — the primary interface: hand it an account's
-  credentials in a request, it returns the mail as JSON. No server-side config.
+- **Desktop app** (Windows / macOS / Linux) — download from
+  [Releases](https://github.com/liang-senbei/inbox-fetcher/releases); a small
+  native window over the hosted reader.
+- **HTTP service** (`npm run serve`) — hand it an account's credentials in a
+  request, it returns the mail as JSON. No server-side config.
 - **CLI** (`npm start`) — reads fixed accounts from a local `.env` and prints / exports.
+
+**Live:** the hosted service runs at **https://inbox.omggrow.com**.
 
 ## What it does
 
@@ -43,6 +48,23 @@ CLI are built and tested. The request → parse → IMAP/OAuth → response pipe
 confirmed end-to-end against the real `imap.gmail.com`, `imap.mail.com` and Microsoft
 OAuth endpoints (auth-rejection path). A *successful* fetch needs a real live account —
 run a smoke test with your own credentials to confirm data flow.
+
+## Desktop app
+
+A thin, hardened Electron client (`desktop/`) that opens the hosted reader in a
+native window — mail fetching still runs on the server, so it works on any
+network. Grab an installer from
+[Releases](https://github.com/liang-senbei/inbox-fetcher/releases): Windows
+`…-Setup.exe` / portable `.exe`, macOS `.dmg`, Linux `.AppImage` / `.deb`.
+
+Build locally (or let CI do all three — tag `vX.Y.Z` triggers
+`.github/workflows/desktop-release.yml`):
+
+```bash
+cd desktop
+npm install
+npm run dist:linux     # or dist:win / dist:mac (dmg needs macOS)
+```
 
 ## HTTP service
 
