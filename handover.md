@@ -15,7 +15,7 @@
   - **跑在 hk13** = `ecs2366442859`（公网 `149.88.68.193`，ssh 别名 `hk13`，Alibaba ECS，`/root/inbox-fetcher/`）。**为什么必须 hk13**：三家 IMAP 都走 993，**只有 hk13 出站 993 通**——hk14/hk16(64.90.22.236) 出站 993 全被云厂商封、hk15 无解析。所以 serving 只能落 hk13（组长要"挪出 hk13"因 993 限制暂做不到，除非 hk16 serving + SOCKS 中继 hk13 出站，会引入脆弱隧道，未采用）。
   - **两个 systemd 服务**（`Restart=always`，重启/崩溃自动拉起）：`inbox-fetcher.service`（node `src/server.js`，PORT=8787）+ `inbox-fetcher-tunnel.service`（`cloudflared tunnel run --protocol http2`）。管理：`systemctl restart/status inbox-fetcher`、`journalctl -u inbox-fetcher-tunnel -f`。
   - **Cloudflare Tunnel**：tunnel name `inbox-fetcher`，id `cc1c76ba-ddc4-42a4-b995-46b7bb1b256f`，remotely-managed config（ingress `inbox.omggrow.com→http://localhost:8787`），DNS CNAME `inbox`→`<id>.cfargotunnel.com`(proxied)。**关键坑：hk13 出站 QUIC/UDP 7844 被封 → cloudflared 默认 QUIC 连不上（error 1033）→ 必须 `--protocol http2`**（走 TCP）。run token 在 `hk13:/root/.cf-inbox-tunnel-token` + `.env`（root-only 600，**不入库**）。CF API token = 组长给的，见对话/组长处，别写进任何文件。zone=omggrow.com（account `2d4d5549…`）。
-  - **更新代码**：本机 `rsync -az --delete --exclude .git --exclude .env ./ hk13:/root/inbox-fetcher/` → `ssh hk13 systemctl restart inbox-fetcher`。**别用 `pkill -f server.js` 重启——会匹配到自己的 ssh 命令自杀**（改 systemctl 或按端口 kill）。
+  - **更新代码**：本机 `rsync -az --delete --exclude .git --exclude .env --exclude desktop ./ hk13:/root/inbox-fetcher/` → `ssh hk13 systemctl restart inbox-fetcher`。**必须 `--exclude desktop`**（否则会把 electron 的 `desktop/node_modules`+`dist` 几百 MB 推上去把 rsync 卡死）。**别用 `pkill -f server.js` 重启——会匹配到自己的 ssh 命令自杀**（改 systemctl 或按端口 kill）。
   - **无鉴权**（组长定：开源公网无密码）；代码内置可选 Bearer 门（`INBOX_FETCHER_TOKEN` 设了才生效，现未设）。ufw 已 `allow 8787`。
 - **测试**：`npm test`（离线：归一化 + 凭据解析两套单测）。
 - **仓库**：`liang-senbei/inbox-fetcher`（**公开仓**，已开源推送）。

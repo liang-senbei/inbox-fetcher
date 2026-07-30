@@ -1,5 +1,7 @@
 # inbox-fetcher
 
+**English** · [中文](README.zh.md)
+
 Read **all** mail from **mail.com**, **Microsoft** (Outlook / Hotmail / Live) and
 **Google** (Gmail) mailboxes over IMAP — pass credentials **per request**, get every
 message back in one consistent shape. Modeled on services like `ms.lqqq.cc`, with a
