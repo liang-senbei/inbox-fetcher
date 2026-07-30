@@ -162,6 +162,10 @@
   .crow.cok .cinfo{color:var(--ok)}
   .crow.cbad{opacity:.72}
   .crow.cbad .cinfo{color:var(--danger)}
+  .bar{height:7px; background:var(--surface-2); border:1px solid var(--border); border-radius:20px; overflow:hidden; margin:4px 2px 12px}
+  .barfill{height:100%; background:linear-gradient(90deg,var(--accent),var(--accent-2)); border-radius:20px; transition:width .3s}
+  .expgrp{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:12px; font-size:13px; color:var(--muted)}
+  .expgrp .ckbtn{padding:5px 13px; font-size:12px}
 </style></head>
 <body><div class="wrap">
   <header>
@@ -245,7 +249,7 @@ const I18N = {
     from_l: "From", to_l: "To", date_l: "Date", attachments_l: "Attachments", noBody: "(no text content)",
     recent: "Recent",
     cardImport: "Paste a card", parse: "Parse", example: "format", cardPh: "e.g. email----password----refresh_token----client_id",
-    tabFetch: "Fetch mail", tabCheck: "Batch check", checkLabel: "Paste accounts — one per line: email password", checkBtn: "Check all", checking: "Checking…", aliveWord: "usable", copyAlive: "Copy usable", checkPh: "email password\n...",
+    tabFetch: "Fetch mail", tabCheck: "Batch check", checkLabel: "Paste accounts — one per line: email password", checkBtn: "Check all", checking: "Checking…", aliveWord: "usable", copyAlive: "Copy usable", exportAlive: "Export usable", exportDead: "Export failed", checkPh: "email password\n...",
     note_gmail: "16-char app password (2FA required). Spaces are stripped. Only active accounts log in.",
     note_ms_imap: "Basic auth is disabled on most tenants — commercial accounts use OAuth2 (add refresh_token + client_id). Personal accounts can use an app password.",
     note_mail_com: "IMAP basic auth with the account or an app password.",
@@ -262,7 +266,7 @@ const I18N = {
     from_l: "发件人", to_l: "收件人", date_l: "时间", attachments_l: "附件", noBody: "（无正文内容）",
     recent: "最近",
     cardImport: "卡密一键解析", parse: "解析", example: "示例", cardPh: "粘贴卡密，如 email----密码----refresh_token----client_id",
-    tabFetch: "收件", tabCheck: "批量验号", checkLabel: "粘贴账号——每行：邮箱 密码", checkBtn: "批量检测", checking: "检测中…", aliveWord: "可用", copyAlive: "复制可用账号", checkPh: "邮箱 密码，一行一个…",
+    tabFetch: "收件", tabCheck: "批量验号", checkLabel: "粘贴账号——每行：邮箱 密码", checkBtn: "批量检测", checking: "检测中…", aliveWord: "可用", copyAlive: "复制可用账号", exportAlive: "导出可用", exportDead: "导出失效", checkPh: "邮箱 密码，一行一个…",
     note_gmail: "16 位应用专用密码（需开启两步验证）。空格会自动去除。仅状态正常的账号可登录。",
     note_ms_imap: "多数租户已禁用基础认证——商业账号走 OAuth2（填 refresh_token + client_id）；个人账号可用应用专用密码。",
     note_mail_com: "IMAP 基础认证，账号密码或应用专用密码均可。",
@@ -482,29 +486,69 @@ function switchView(v){
 }
 [...document.querySelectorAll('.tab')].forEach(b => { b.onclick = () => switchView(b.dataset.view); });
 
+/* batch check: split into batches of 50 (bypasses the 200-per-request cap),
+   show live progress, and export usable / failed as TXT or CSV */
+let checkData = { lines: [], results: [] };
+function clientSplit(line){
+  let p = String(line).split('----').map(s=>s.trim()).filter(Boolean);
+  if(p.length < 2) p = String(line).split(/[\t,]+|\s+/).map(s=>s.trim()).filter(Boolean);
+  return p;
+}
+function csvCell(v){ v = String(v==null?'':v); return /[",\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; }
+function download(name, content, mime){
+  const blob = new Blob([content], { type: mime + ';charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+}
+function exportCheck(which, fmt){
+  const rows = checkData.lines.map((line,i) => ({ line, r: checkData.results[i] }))
+    .filter(x => x.r && (which === 'alive' ? x.r.ok : !x.r.ok));
+  let content;
+  if(fmt === 'txt'){ content = rows.map(x => x.line).join('\n'); }
+  else {
+    content = 'email,secret,status,detail\n' + rows.map(x => {
+      const p = clientSplit(x.line), email = p[0]||'', secret = p.slice(1).join('----');
+      const detail = x.r.ok ? ('inbox ' + (x.r.inbox ?? '')) : (x.r.error || '');
+      return [email, secret, x.r.ok?'alive':'dead', detail].map(csvCell).join(',');
+    }).join('\n');
+  }
+  download(which + '-accounts.' + fmt, content, fmt === 'csv' ? 'text/csv' : 'text/plain');
+}
+function checkSummary(done, total, alive){
+  const pct = total ? Math.round(done/total*100) : 0;
+  return '<div class="meta-row"><span class="pill">'+done+'/'+total+'</span> '+esc(t('aliveWord'))+' '+alive+' · '+pct+'%</div>'
+    + '<div class="bar"><div class="barfill" style="width:'+pct+'%"></div></div>';
+}
+function checkRow(x){
+  return '<div class="crow '+(x.ok?'cok':'cbad')+'"><span class="cst">'+(x.ok?'✅':'❌')+'</span><span class="cem">'+esc(x.email)+'</span><span class="cinfo">'+(x.ok?('inbox '+(x.inbox??'?')):esc((x.error||'').slice(0,40)))+'</span></div>';
+}
 el('check-go').onclick = async () => {
-  const text = el('check-input').value.trim();
-  if(!text){ el('check-input').focus(); return; }
+  const lines = el('check-input').value.split(/\r?\n/).map(l => l.trim()).filter(l => l.includes('@'));
+  if(!lines.length){ el('check-input').focus(); return; }
   const out = el('check-out'), btn = el('check-go');
   btn.disabled = true; el('check-label').innerHTML = '<span class="spin"></span>';
-  out.innerHTML = '<div class="state"><div class="big">🔑</div>' + esc(t('checking')) + '</div>';
+  const total = lines.length;
+  checkData = { lines, results: [] };
+  out.innerHTML = '<div id="check-sum">'+checkSummary(0,total,0)+'</div><div id="check-rows"></div><div id="check-exp"></div>';
+  const sum = el('check-sum'), rowsBox = el('check-rows');
+  const BATCH = 50; let alive = 0;
   try{
-    const r = await fetch('/api/check', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ email_type: checkType, text }) });
-    const j = await r.json();
-    if(!j.ok){ out.innerHTML = '<div class="err">' + esc(j.error || ('HTTP ' + r.status)) + '</div>'; return; }
-    let h = '<div class="meta-row"><span class="pill">' + j.alive + '/' + j.total + '</span> ' + esc(t('aliveWord')) + '</div>';
-    j.results.forEach((x,i) => {
-      h += '<div class="crow ' + (x.ok?'cok':'cbad') + '" style="animation-delay:' + (i*20) + 'ms"><span class="cst">' + (x.ok?'✅':'❌') + '</span><span class="cem">' + esc(x.email) + '</span><span class="cinfo">' + (x.ok ? ('inbox ' + (x.inbox ?? '?')) : esc((x.error||'').slice(0,40))) + '</span></div>';
-    });
-    out.innerHTML = h;
-    const alive = j.results.filter(x => x.ok).map(x => x.email).join('\n');
-    if(alive){
-      const cp = document.createElement('button'); cp.className = 'ckbtn'; cp.style.marginTop = '12px';
-      cp.textContent = t('copyAlive') + ' (' + j.alive + ')';
-      cp.onclick = () => { try{ navigator.clipboard.writeText(alive); cp.textContent = '✓'; }catch(e){} };
-      out.appendChild(cp);
+    for(let i=0; i<total; i+=BATCH){
+      const batch = lines.slice(i, i+BATCH);
+      const r = await fetch('/api/check', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ email_type: checkType, text: batch.join('\n') }) });
+      const j = await r.json();
+      if(!j.ok){ sum.innerHTML = '<div class="err">'+esc(j.error||('HTTP '+r.status))+'</div>'; break; }
+      let html = '';
+      for(const x of j.results){ checkData.results.push(x); if(x.ok) alive++; html += checkRow(x); }
+      rowsBox.insertAdjacentHTML('beforeend', html);
+      sum.innerHTML = checkSummary(checkData.results.length, total, alive);
     }
-  }catch(e){ out.innerHTML = '<div class="err">' + esc(String(e)) + '</div>'; }
+    const dead = checkData.results.length - alive;
+    el('check-exp').innerHTML =
+      '<div class="expgrp"><span>'+esc(t('exportAlive'))+' ('+alive+')</span><button class="ckbtn" data-w="alive" data-f="txt">TXT</button><button class="ckbtn" data-w="alive" data-f="csv">CSV</button></div>'+
+      '<div class="expgrp"><span>'+esc(t('exportDead'))+' ('+dead+')</span><button class="ckbtn" data-w="dead" data-f="txt">TXT</button><button class="ckbtn" data-w="dead" data-f="csv">CSV</button></div>';
+    el('check-exp').querySelectorAll('button').forEach(b => b.onclick = () => exportCheck(b.dataset.w, b.dataset.f));
+  }catch(e){ el('check-rows').insertAdjacentHTML('afterbegin', '<div class="err">'+esc(String(e))+'</div>'); }
   finally{ btn.disabled = false; el('check-label').textContent = t('checkBtn'); }
 };
 loadTypes();
