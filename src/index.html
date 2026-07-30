@@ -118,6 +118,21 @@
   footer{margin-top:26px; text-align:center; color:var(--faint); font-size:12px; line-height:1.7}
   footer code{background:var(--surface-2); padding:2px 7px; border-radius:6px; font-size:11.5px}
   a{color:var(--accent); text-decoration:none}
+  .msg{cursor:pointer}
+  .overlay{position:fixed; inset:0; background:rgba(0,0,0,.45); backdrop-filter:blur(2px); opacity:0; pointer-events:none; transition:opacity .2s; z-index:40}
+  .overlay.open{opacity:1; pointer-events:auto}
+  .detail{position:fixed; top:0; right:0; height:100dvh; width:min(600px,94vw); background:var(--surface); border-left:1px solid var(--border); box-shadow:-24px 0 70px rgba(0,0,0,.3); transform:translateX(101%); transition:transform .28s cubic-bezier(.2,.7,.3,1); z-index:50; display:flex; flex-direction:column}
+  .detail.open{transform:none}
+  .detail .dhead{position:relative; padding:16px 18px; border-bottom:1px solid var(--border); flex:0 0 auto}
+  .detail .dsubj{font-size:16px; font-weight:700; letter-spacing:-.01em; margin:0 0 8px; padding-right:38px}
+  .detail .drow{font-size:12.5px; color:var(--muted); margin:2px 0; word-break:break-all}
+  .detail .drow b{color:var(--text); font-weight:600}
+  .detail .dclose{position:absolute; top:14px; right:14px; width:32px; height:32px; border-radius:9px; border:1px solid var(--border); background:var(--surface-2); color:var(--muted); cursor:pointer; font-size:19px; line-height:1; display:grid; place-items:center; transition:.15s}
+  .detail .dclose:hover{color:var(--text); transform:translateY(-1px)}
+  .detail .dbody{flex:1; overflow:auto; padding:14px 18px}
+  .detail iframe{width:100%; min-height:62vh; border:0; background:#fff; border-radius:10px}
+  .detail .dtext{white-space:pre-wrap; word-break:break-word; font-size:13.5px; line-height:1.6; color:var(--text); margin:0}
+  .detail .datt{display:flex; flex-wrap:wrap; gap:6px; margin-top:14px; padding-top:14px; border-top:1px solid var(--border)}
 </style></head>
 <body><div class="wrap">
   <header>
@@ -154,6 +169,18 @@
   </footer>
 </div>
 
+<div class="overlay" id="overlay"></div>
+<aside class="detail" id="detail" aria-hidden="true">
+  <div class="dhead">
+    <button class="dclose" id="dclose" aria-label="Close">×</button>
+    <h2 class="dsubj" id="d-subj"></h2>
+    <div class="drow"><b data-i18n="from_l"></b>: <span id="d-from"></span></div>
+    <div class="drow" id="d-to-row"><b data-i18n="to_l"></b>: <span id="d-to"></span></div>
+    <div class="drow"><b data-i18n="date_l"></b>: <span id="d-date"></span></div>
+  </div>
+  <div class="dbody" id="d-body"></div>
+</aside>
+
 <script>
 const I18N = {
   en: {
@@ -165,6 +192,7 @@ const I18N = {
     authHint: "Google rejected the login. Likely: 2-Step Verification is off, the app password is wrong or revoked, or the account is locked/banned. Turn on 2FA and generate a fresh app password.",
     netErr: "Network error.", messages: "messages", footer: "Unified IMAP reader · fields at",
     langBtn: "中",
+    from_l: "From", to_l: "To", date_l: "Date", attachments_l: "Attachments", noBody: "(no text content)",
     note_gmail: "16-char app password (2FA required). Spaces are stripped. Only active accounts log in.",
     note_ms_imap: "Basic auth is disabled on most tenants — commercial accounts use OAuth2 (add refresh_token + client_id). Personal accounts can use an app password.",
     note_mail_com: "IMAP basic auth with the account or an app password.",
@@ -178,6 +206,7 @@ const I18N = {
     authHint: "Google 拒绝了登录。常见原因：没开两步验证 / 应用专用密码填错或已失效 / 账号被锁定或封禁。请开启两步验证后重新生成应用专用密码。",
     netErr: "网络错误。", messages: "封邮件", footer: "统一 IMAP 收件器 · 字段见",
     langBtn: "EN",
+    from_l: "发件人", to_l: "收件人", date_l: "时间", attachments_l: "附件", noBody: "（无正文内容）",
     note_gmail: "16 位应用专用密码（需开启两步验证）。空格会自动去除。仅状态正常的账号可登录。",
     note_ms_imap: "多数租户已禁用基础认证——商业账号走 OAuth2（填 refresh_token + client_id）；个人账号可用应用专用密码。",
     note_mail_com: "IMAP 基础认证，账号密码或应用专用密码均可。",
@@ -188,6 +217,7 @@ const TYPES = {};
 const el = (id) => document.getElementById(id);
 let current = 'gmail';
 let lang = 'en';
+let lastMessages = [];
 try { lang = localStorage.getItem('lang') || ((navigator.language||'en').toLowerCase().startsWith('zh') ? 'zh' : 'en'); } catch(e) {}
 const t = (k) => (I18N[lang] && I18N[lang][k] != null) ? I18N[lang][k] : (I18N.en[k] != null ? I18N.en[k] : k);
 
@@ -261,18 +291,49 @@ el('go').onclick = async () => {
     j.messages.forEach((m,i) => {
       const snip = (m.text || '').replace(/\s+/g,' ').trim().slice(0,180);
       let chips = ''; (m.attachments||[]).forEach(a => { chips += '<span class="chip">📎 '+esc(a.filename||'file')+(a.size?' · '+fmtSize(a.size):'')+'</span>'; });
-      h += '<div class="msg" style="animation-delay:'+(i*35)+'ms">'+avatar(m.from)+
+      h += '<div class="msg" data-i="'+i+'" style="animation-delay:'+(i*35)+'ms">'+avatar(m.from)+
         '<div class="body"><div class="top"><span class="from">'+esc(nameOnly(m.from))+'</span><span class="time">'+relTime(m.date)+'</span></div>'+
         '<div class="subj">'+esc(m.subject||'(no subject)')+'</div>'+
         (snip? '<div class="snippet">'+esc(snip)+'</div>':'')+
         (chips? '<div class="chips">'+chips+'</div>':'')+'</div></div>';
     });
-    out.innerHTML = h;
+    out.innerHTML = h; lastMessages = j.messages;
   }catch(e){ out.innerHTML = '<div class="err"><b>'+esc(t('netErr'))+'</b><br>'+esc(String(e))+'</div>'; }
   finally{ btn.disabled = false; el('go-label').textContent = t('fetch'); }
 };
 function fmtSize(n){ if(n<1024)return n+' B'; if(n<1048576)return (n/1024).toFixed(0)+' KB'; return (n/1048576).toFixed(1)+' MB'; }
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function openDetail(m){
+  if(!m) return;
+  el('d-subj').textContent = m.subject || '(no subject)';
+  el('d-from').textContent = m.from || '';
+  el('d-to').textContent = m.to || '';
+  el('d-to-row').style.display = m.to ? '' : 'none';
+  el('d-date').textContent = m.date ? new Date(m.date).toLocaleString() : '';
+  const box = el('d-body'); box.innerHTML = '';
+  if(m.html){
+    const f = document.createElement('iframe');
+    f.setAttribute('sandbox','');                  // no scripts / no same-origin → render email HTML safely
+    f.setAttribute('referrerpolicy','no-referrer');
+    f.srcdoc = m.html;
+    box.appendChild(f);
+  } else if((m.text||'').trim()){
+    const d = document.createElement('div'); d.className='dtext'; d.textContent = m.text; box.appendChild(d);
+  } else {
+    const d = document.createElement('div'); d.className='dtext'; d.style.color='var(--faint)'; d.textContent = t('noBody'); box.appendChild(d);
+  }
+  if(m.attachments && m.attachments.length){
+    const at = document.createElement('div'); at.className='datt';
+    m.attachments.forEach(a => { const c=document.createElement('span'); c.className='chip'; c.textContent='📎 '+(a.filename||'file')+(a.size?' · '+fmtSize(a.size):''); at.appendChild(c); });
+    box.appendChild(at);
+  }
+  el('overlay').classList.add('open'); el('detail').classList.add('open'); el('detail').setAttribute('aria-hidden','false');
+}
+function closeDetail(){ el('overlay').classList.remove('open'); el('detail').classList.remove('open'); el('detail').setAttribute('aria-hidden','true'); }
+el('out').addEventListener('click', e => { const c = e.target.closest('.msg'); if(c && c.dataset.i != null) openDetail(lastMessages[+c.dataset.i]); });
+el('overlay').addEventListener('click', closeDetail);
+el('dclose').addEventListener('click', closeDetail);
+document.addEventListener('keydown', e => { if(e.key==='Escape') closeDetail(); });
 el('email').addEventListener('keydown', e => { if(e.key==='Enter') el('go').click(); });
 loadTypes();
 </script>
