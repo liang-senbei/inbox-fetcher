@@ -150,6 +150,18 @@
   .tip{position:relative; display:inline-flex; align-items:center; gap:3px; cursor:help; color:var(--accent); font-size:11.5px; font-weight:600}
   .tipbox{position:absolute; left:0; bottom:calc(100% + 8px); width:max-content; max-width:min(88vw,440px); background:var(--text); color:var(--bg); font-weight:600; font-size:12px; line-height:1.5; padding:8px 11px; border-radius:9px; box-shadow:var(--shadow-lg); opacity:0; transform:translateY(4px); pointer-events:none; transition:.16s; z-index:30; white-space:normal; word-break:break-all}
   .tip:hover .tipbox, .tip:focus .tipbox{opacity:1; transform:none}
+  .tabs{display:flex; gap:4px; padding:4px; background:var(--surface-2); border:1px solid var(--border); border-radius:14px; margin:0 0 14px}
+  .tabs .tab{flex:1; border:0; background:transparent; color:var(--muted); font:inherit; font-weight:600; font-size:13.5px; padding:10px 8px; border-radius:11px; cursor:pointer; transition:.16s}
+  .tabs .tab.active{background:var(--surface); color:var(--accent); box-shadow:var(--shadow)}
+  #check-input{width:100%; min-height:150px; padding:12px 14px; border:1.4px solid var(--border); border-radius:var(--radius-sm); background:var(--surface-2); color:var(--text); font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace; resize:vertical; outline:none}
+  #check-input:focus{border-color:var(--accent); background:var(--surface); box-shadow:0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent)}
+  .crow{display:flex; align-items:center; gap:10px; padding:9px 11px; border:1px solid var(--border); border-radius:11px; margin:6px 0; font-size:13px; background:var(--surface); animation:rise .3s both}
+  .crow .cst{flex:0 0 auto}
+  .crow .cem{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600}
+  .crow .cinfo{flex:0 0 auto; font-size:12px; color:var(--muted)}
+  .crow.cok .cinfo{color:var(--ok)}
+  .crow.cbad{opacity:.72}
+  .crow.cbad .cinfo{color:var(--danger)}
 </style></head>
 <body><div class="wrap">
   <header>
@@ -165,7 +177,12 @@
     <button class="icon-btn" id="theme" title="Theme / 主题" aria-label="Toggle theme"></button>
   </header>
 
-  <div class="card">
+  <div class="tabs" id="tabs">
+    <button class="tab active" data-view="fetch" data-i18n="tabFetch"></button>
+    <button class="tab" data-view="check" data-i18n="tabCheck"></button>
+  </div>
+
+  <div class="card" id="view-fetch">
     <div class="cardkey">
       <label><span data-i18n="cardImport"></span> <span class="tip" tabindex="0"><span data-i18n="example"></span> ⓘ<span class="tipbox" id="card-eg"></span></span></label>
       <div class="ckrow">
@@ -184,6 +201,13 @@
     </div>
     <div class="hint" id="hint"></div>
     <button class="go" id="go"><span id="go-label"></span></button>
+  </div>
+
+  <div class="card" id="view-check" style="display:none">
+    <label data-i18n="checkLabel"></label>
+    <textarea id="check-input" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+    <button class="go" id="check-go"><span id="check-label"></span></button>
+    <div id="check-out" class="feed"></div>
   </div>
 
   <div class="feed" id="out"></div>
@@ -220,6 +244,7 @@ const I18N = {
     from_l: "From", to_l: "To", date_l: "Date", attachments_l: "Attachments", noBody: "(no text content)",
     recent: "Recent",
     cardImport: "Paste a card", parse: "Parse", example: "format", cardPh: "e.g. email----password----refresh_token----client_id",
+    tabFetch: "Fetch mail", tabCheck: "Batch check", checkLabel: "Paste accounts — one per line: email password", checkBtn: "Check all", checking: "Checking…", aliveWord: "usable", copyAlive: "Copy usable", checkPh: "email password\n...",
     note_gmail: "16-char app password (2FA required). Spaces are stripped. Only active accounts log in.",
     note_ms_imap: "Basic auth is disabled on most tenants — commercial accounts use OAuth2 (add refresh_token + client_id). Personal accounts can use an app password.",
     note_mail_com: "IMAP basic auth with the account or an app password.",
@@ -236,6 +261,7 @@ const I18N = {
     from_l: "发件人", to_l: "收件人", date_l: "时间", attachments_l: "附件", noBody: "（无正文内容）",
     recent: "最近",
     cardImport: "卡密一键解析", parse: "解析", example: "示例", cardPh: "粘贴卡密，如 email----密码----refresh_token----client_id",
+    tabFetch: "收件", tabCheck: "批量验号", checkLabel: "粘贴账号——每行：邮箱 密码", checkBtn: "批量检测", checking: "检测中…", aliveWord: "可用", copyAlive: "复制可用账号", checkPh: "邮箱 密码，一行一个…",
     note_gmail: "16 位应用专用密码（需开启两步验证）。空格会自动去除。仅状态正常的账号可登录。",
     note_ms_imap: "多数租户已禁用基础认证——商业账号走 OAuth2（填 refresh_token + client_id）；个人账号可用应用专用密码。",
     note_mail_com: "IMAP 基础认证，账号密码或应用专用密码均可。",
@@ -265,6 +291,8 @@ function applyLang(){
   el('lang').textContent = t('langBtn');
   el('go-label').textContent = t('fetch');
   const ck = el('cardkey'); if(ck) ck.placeholder = t('cardPh');
+  const ci = el('check-input'); if(ci) ci.placeholder = t('checkPh');
+  const cl = el('check-label'); if(cl) cl.textContent = t('checkBtn');
   renderFields();
   loadRecent();
 }
@@ -430,6 +458,41 @@ el('recent').addEventListener('click', e => {
 el('parse').addEventListener('click', parseCard);
 el('cardkey').addEventListener('keydown', e => { if(e.key==='Enter') parseCard(); });
 el('email').addEventListener('keydown', e => { if(e.key==='Enter') el('go').click(); });
+
+/* tab switch: fetch vs batch check */
+function switchView(v){
+  el('view-fetch').style.display = v === 'fetch' ? '' : 'none';
+  el('view-check').style.display = v === 'check' ? '' : 'none';
+  el('out').style.display = v === 'fetch' ? '' : 'none';
+  [...el('tabs').children].forEach(b => b.classList.toggle('active', b.dataset.view === v));
+}
+[...document.querySelectorAll('.tab')].forEach(b => { b.onclick = () => switchView(b.dataset.view); });
+
+el('check-go').onclick = async () => {
+  const text = el('check-input').value.trim();
+  if(!text){ el('check-input').focus(); return; }
+  const out = el('check-out'), btn = el('check-go');
+  btn.disabled = true; el('check-label').innerHTML = '<span class="spin"></span>';
+  out.innerHTML = '<div class="state"><div class="big">🔑</div>' + esc(t('checking')) + '</div>';
+  try{
+    const r = await fetch('/api/check', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ email_type:'gmail', text }) });
+    const j = await r.json();
+    if(!j.ok){ out.innerHTML = '<div class="err">' + esc(j.error || ('HTTP ' + r.status)) + '</div>'; return; }
+    let h = '<div class="meta-row"><span class="pill">' + j.alive + '/' + j.total + '</span> ' + esc(t('aliveWord')) + '</div>';
+    j.results.forEach((x,i) => {
+      h += '<div class="crow ' + (x.ok?'cok':'cbad') + '" style="animation-delay:' + (i*20) + 'ms"><span class="cst">' + (x.ok?'✅':'❌') + '</span><span class="cem">' + esc(x.email) + '</span><span class="cinfo">' + (x.ok ? ('inbox ' + (x.inbox ?? '?')) : esc((x.error||'').slice(0,40))) + '</span></div>';
+    });
+    out.innerHTML = h;
+    const alive = j.results.filter(x => x.ok).map(x => x.email).join('\n');
+    if(alive){
+      const cp = document.createElement('button'); cp.className = 'ckbtn'; cp.style.marginTop = '12px';
+      cp.textContent = t('copyAlive') + ' (' + j.alive + ')';
+      cp.onclick = () => { try{ navigator.clipboard.writeText(alive); cp.textContent = '✓'; }catch(e){} };
+      out.appendChild(cp);
+    }
+  }catch(e){ out.innerHTML = '<div class="err">' + esc(String(e)) + '</div>'; }
+  finally{ btn.disabled = false; el('check-label').textContent = t('checkBtn'); }
+};
 loadTypes();
 </script>
 </body></html>
