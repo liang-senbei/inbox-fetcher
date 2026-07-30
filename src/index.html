@@ -162,6 +162,7 @@ const I18N = {
     refresh_token: "refresh_token (OAuth — optional)", client_id: "client_id (OAuth — optional)",
     folder: "Folder", limit: "Show newest", fetch: "Fetch mail",
     fetching: "Reaching the mailbox…", empty: "No messages in ", errTitle: "Couldn’t read the mailbox.",
+    authHint: "Google rejected the login. Likely: 2-Step Verification is off, the app password is wrong or revoked, or the account is locked/banned. Turn on 2FA and generate a fresh app password.",
     netErr: "Network error.", messages: "messages", footer: "Unified IMAP reader · fields at",
     langBtn: "中",
     note_gmail: "16-char app password (2FA required). Spaces are stripped. Only active accounts log in.",
@@ -174,6 +175,7 @@ const I18N = {
     refresh_token: "refresh_token（OAuth，可选）", client_id: "client_id（OAuth，可选）",
     folder: "文件夹", limit: "显示最新", fetch: "收取邮件",
     fetching: "正在连接邮箱…", empty: "没有邮件：", errTitle: "读取邮箱失败。",
+    authHint: "Google 拒绝了登录。常见原因：没开两步验证 / 应用专用密码填错或已失效 / 账号被锁定或封禁。请开启两步验证后重新生成应用专用密码。",
     netErr: "网络错误。", messages: "封邮件", footer: "统一 IMAP 收件器 · 字段见",
     langBtn: "EN",
     note_gmail: "16 位应用专用密码（需开启两步验证）。空格会自动去除。仅状态正常的账号可登录。",
@@ -249,7 +251,11 @@ el('go').onclick = async () => {
   try{
     const r = await fetch('/api/mail', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
     const j = await r.json();
-    if(!j.ok){ out.innerHTML = '<div class="err"><b>'+esc(t('errTitle'))+'</b><br>'+esc(j.error||('HTTP '+r.status))+'</div>'; return; }
+    if(!j.ok){
+      const isAuth = r.status===401 || /invalid credentials|authenticationfailed|auth/i.test(j.error||'');
+      const hint = isAuth ? '<div style="margin-top:9px;padding-top:9px;border-top:1px solid var(--border);color:var(--muted);font-size:12.5px">'+esc(t('authHint'))+'</div>' : '';
+      out.innerHTML = '<div class="err"><b>'+esc(t('errTitle'))+'</b><br>'+esc(j.error||('HTTP '+r.status))+hint+'</div>'; return;
+    }
     if(!j.count){ out.innerHTML = '<div class="state"><div class="big">🗂️</div>'+esc(t('empty'))+esc(j.folder)+'</div>'; return; }
     let h = '<div class="meta-row"><span class="pill">'+j.count+'</span> '+esc(t('messages'))+' · '+esc(j.email)+' · '+esc(j.folder)+'</div>';
     j.messages.forEach((m,i) => {
