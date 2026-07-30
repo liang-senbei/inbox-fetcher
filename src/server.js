@@ -97,6 +97,13 @@ async function fetchMail(account, { folder, limit, since, withAttachments }) {
       // guard below just protects the "all folders + cap" case from runaway.
       if (!all && limit && messages.length >= limit) break;
     }
+    // Newest first: IMAP returns oldest→newest by sequence, so sort by date
+    // descending (tie-break on UID) before returning.
+    messages.sort((a, b) => {
+      const da = a.date ? Date.parse(a.date) || 0 : 0;
+      const db = b.date ? Date.parse(b.date) || 0 : 0;
+      return db - da || (b.uid || 0) - (a.uid || 0);
+    });
     return messages;
   } finally {
     await provider.disconnect();
