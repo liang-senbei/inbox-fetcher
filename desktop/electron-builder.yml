@@ -1,0 +1,51 @@
+appId: com.omggrow.inboxfetcher
+productName: inbox-fetcher
+executableName: inbox-fetcher
+copyright: liang-senbei
+# desktop/ has its own node_modules, so electron-builder can infer the version;
+# pin it anyway to be safe across environments.
+electronVersion: 31.7.7
+
+directories:
+  output: dist
+  buildResources: build
+
+# Thin client — only the main process + the icon need to ship.
+files:
+  - main.cjs
+  - package.json
+  - build/icon.png
+
+# One 1024² source; electron-builder generates .ico (win) and .icns (mac) from it.
+# (icon path is picked up from build/icon.png by default per platform.)
+
+win:
+  target:
+    - nsis
+    - portable
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: inbox-fetcher-Setup-${version}.exe
+portable:
+  artifactName: inbox-fetcher-${version}-portable.exe
+
+linux:
+  category: Network
+  target:
+    - AppImage
+    - deb
+  artifactName: inbox-fetcher-${version}.${ext}
+
+mac:
+  category: public.app-category.productivity
+  target:
+    - dmg
+  artifactName: inbox-fetcher-${version}.${ext}
+
+# Publish built artifacts to GitHub Releases (used by the CI workflow on tags).
+publish:
+  provider: github
+  owner: liang-senbei
+  repo: inbox-fetcher

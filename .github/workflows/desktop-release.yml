@@ -1,0 +1,40 @@
+name: desktop-release
+
+# Build the desktop app for Windows / macOS / Linux and attach the installers
+# (exe / dmg / AppImage + deb) to a GitHub Release. Triggered by pushing a
+# version tag (e.g. v1.0.0), or manually.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install deps
+        run: npm install
+
+      - name: Build & publish
+        run: npx --no-install electron-builder --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # No Apple signing certs → ship an unsigned dmg (open via right-click).
+          CSC_IDENTITY_AUTO_DISCOVERY: false
