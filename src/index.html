@@ -141,6 +141,15 @@
   .recent .rchip .rt{font-size:10.5px; color:var(--faint)}
   .recent .rchip .rx{width:17px; height:17px; border-radius:50%; display:grid; place-items:center; color:var(--faint); font-size:14px; line-height:1}
   .recent .rchip .rx:hover{background:color-mix(in srgb, var(--danger) 18%, transparent); color:var(--danger)}
+  .cardkey{margin-bottom:16px}
+  .cardkey > label{display:flex; align-items:center; gap:8px}
+  .ckrow{display:flex; gap:8px}
+  .ckrow input{flex:1}
+  .ckbtn{flex:0 0 auto; padding:0 18px; border:1.4px solid var(--border); border-radius:var(--radius-sm); background:var(--surface-2); color:var(--accent); font:inherit; font-weight:700; font-size:13.5px; cursor:pointer; transition:.15s}
+  .ckbtn:hover{border-color:var(--accent); background:var(--accent-soft)}
+  .tip{position:relative; display:inline-flex; align-items:center; gap:3px; cursor:help; color:var(--accent); font-size:11.5px; font-weight:600}
+  .tipbox{position:absolute; left:0; bottom:calc(100% + 8px); width:max-content; max-width:min(88vw,440px); background:var(--text); color:var(--bg); font-weight:600; font-size:12px; line-height:1.5; padding:8px 11px; border-radius:9px; box-shadow:var(--shadow-lg); opacity:0; transform:translateY(4px); pointer-events:none; transition:.16s; z-index:30; white-space:normal; word-break:break-all}
+  .tip:hover .tipbox, .tip:focus .tipbox{opacity:1; transform:none}
 </style></head>
 <body><div class="wrap">
   <header>
@@ -157,6 +166,13 @@
   </header>
 
   <div class="card">
+    <div class="cardkey">
+      <label><span data-i18n="cardImport"></span> <span class="tip" tabindex="0"><span data-i18n="example"></span> ⓘ<span class="tipbox" id="card-eg"></span></span></label>
+      <div class="ckrow">
+        <input id="cardkey" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="ckbtn" id="parse" data-i18n="parse"></button>
+      </div>
+    </div>
     <div class="seg" id="seg"></div>
     <div class="recent" id="recent"></div>
     <label for="email" data-i18n="email"></label>
@@ -203,6 +219,7 @@ const I18N = {
     langBtn: "中",
     from_l: "From", to_l: "To", date_l: "Date", attachments_l: "Attachments", noBody: "(no text content)",
     recent: "Recent",
+    cardImport: "Paste a card", parse: "Parse", example: "format", cardPh: "e.g. email----password----refresh_token----client_id",
     note_gmail: "16-char app password (2FA required). Spaces are stripped. Only active accounts log in.",
     note_ms_imap: "Basic auth is disabled on most tenants — commercial accounts use OAuth2 (add refresh_token + client_id). Personal accounts can use an app password.",
     note_mail_com: "IMAP basic auth with the account or an app password.",
@@ -218,6 +235,7 @@ const I18N = {
     langBtn: "EN",
     from_l: "发件人", to_l: "收件人", date_l: "时间", attachments_l: "附件", noBody: "（无正文内容）",
     recent: "最近",
+    cardImport: "卡密一键解析", parse: "解析", example: "示例", cardPh: "粘贴卡密，如 email----密码----refresh_token----client_id",
     note_gmail: "16 位应用专用密码（需开启两步验证）。空格会自动去除。仅状态正常的账号可登录。",
     note_ms_imap: "多数租户已禁用基础认证——商业账号走 OAuth2（填 refresh_token + client_id）；个人账号可用应用专用密码。",
     note_mail_com: "IMAP 基础认证，账号密码或应用专用密码均可。",
@@ -246,6 +264,7 @@ function applyLang(){
   document.querySelectorAll('[data-i18n]').forEach(n => { n.textContent = t(n.getAttribute('data-i18n')); });
   el('lang').textContent = t('langBtn');
   el('go-label').textContent = t('fetch');
+  const ck = el('cardkey'); if(ck) ck.placeholder = t('cardPh');
   renderFields();
   loadRecent();
 }
@@ -275,8 +294,46 @@ function renderFields(){
   else addField(box, 'password', 'password', '••••••••');
   if(current === 'ms_imap'){ addField(box, 'refresh_token', 'refresh_token', ''); addField(box, 'client_id', 'client_id', ''); }
   el('hint').textContent = t('note_' + current) || '';
+  const eg = el('card-eg'); if(eg) eg.textContent = (TYPES[current] && TYPES[current].card) || '';
 }
 function selectType(k){ current = k; const seg = el('seg'); [...seg.children].forEach(c => c.classList.toggle('active', c.dataset.k === k)); renderFields(); }
+
+/* one-click card parsing (client-side; mirrors src/account.js) */
+function splitCard(s){
+  s = (s||'').trim();
+  let parts = s.split('----').map(x => x.trim()).filter(Boolean);
+  if(parts.length < 2) parts = s.split(/[\t|,;]+/).map(x => x.trim()).filter(Boolean);
+  return parts;
+}
+function guessType(email){
+  const d = (String(email).split('@')[1] || '').toLowerCase();
+  if(/gmail\.com|googlemail\.com/.test(d)) return 'gmail';
+  if(/outlook|hotmail|live|msn|office365/.test(d)) return 'ms_imap';
+  return 'mail_com';
+}
+function fillFromParts(type, parts){
+  const rest = parts.slice(1);
+  const set = (id, v) => { const n = el(id); if(n) n.value = v || ''; };
+  if(type === 'gmail') set('app_password', rest[0]);
+  else if(type === 'mail_com') set('password', rest[0]);
+  else if(type === 'ms_imap'){
+    const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    let pw = '', rt = '', cid = '';
+    if(rest.length >= 3){ pw = rest[0]; rt = rest[1]; cid = rest[2]; }
+    else if(rest.length === 2){ if(guid.test(rest[1])){ rt = rest[0]; cid = rest[1]; } else if(guid.test(rest[0])){ cid = rest[0]; rt = rest[1]; } else pw = rest[0]; }
+    else pw = rest[0] || '';
+    set('password', pw); set('refresh_token', rt); set('client_id', cid);
+  }
+}
+function parseCard(){
+  const raw = el('cardkey').value.trim();
+  if(!raw){ el('cardkey').focus(); return; }
+  const parts = splitCard(raw);
+  if(!parts.length) return;
+  selectType(guessType(parts[0]));   // auto-pick type from the email domain + rebuild fields
+  el('email').value = parts[0];
+  fillFromParts(current, parts);
+}
 
 /* recent accounts (localStorage — email + type only, never the password) */
 function getRecent(){ try{ return JSON.parse(localStorage.getItem('recentAccounts') || '[]'); }catch(e){ return []; } }
@@ -370,6 +427,8 @@ el('recent').addEventListener('click', e => {
   selectType(type); el('email').value = email;
   const pw = el('app_password') || el('password'); if(pw) pw.focus();
 });
+el('parse').addEventListener('click', parseCard);
+el('cardkey').addEventListener('keydown', e => { if(e.key==='Enter') parseCard(); });
 el('email').addEventListener('keydown', e => { if(e.key==='Enter') el('go').click(); });
 loadTypes();
 </script>
