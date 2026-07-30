@@ -112,27 +112,57 @@ async function fetchMail(account, { folder, limit, since, withAttachments }) {
 
 // ── batch credential check ────────────────────────────────────────────────
 // Verify whether each email + password can actually log in (does NOT read mail).
-function parseCheckAccounts(src) {
+const CHECK_GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function splitLine(line) {
+  let p = String(line).split('----').map((s) => s.trim()).filter(Boolean);
+  if (p.length < 2) p = String(line).split(/[\t,]+|\s+/).map((s) => s.trim()).filter(Boolean);
+  return p;
+}
+
+// Parse ONE input line into an account, per type:
+//   gmail / mail_com : email <sep> password   (app-password spaces are stripped)
+//   ms_imap          : email----password----refresh_token----client_id  (or basic email----password)
+function accountFromLine(type, line) {
+  const parts = splitLine(line);
+  const email = parts[0] || '';
+  const rest = parts.slice(1);
+  if (type === 'ms_imap') {
+    const f = { type, email };
+    if (rest.length >= 3) {
+      f.password = rest[0]; f.refreshToken = rest[1]; f.clientId = rest[2];
+    } else if (rest.length === 2) {
+      if (CHECK_GUID.test(rest[1])) { f.refreshToken = rest[0]; f.clientId = rest[1]; }
+      else if (CHECK_GUID.test(rest[0])) { f.clientId = rest[0]; f.refreshToken = rest[1]; }
+      else f.password = rest[0];
+    } else {
+      f.password = rest[0] || '';
+    }
+    return accountFromFields(f);
+  }
+  return accountFromFields({ type, email, password: rest.join(' ') });
+}
+
+// Normalize the request into a list of input lines (text lines, or structured
+// accounts[] flattened into email----secret[----rt----cid]).
+function checkLines(src) {
   if (Array.isArray(src.accounts)) {
     return src.accounts
-      .map((a) => ({ email: String(a.email || '').trim(), secret: String(a.password || a.app_password || a.secret || '').trim() }))
-      .filter((x) => x.email.includes('@'));
+      .map((a) => [a.email, a.password || a.app_password || a.secret, a.refresh_token, a.client_id].filter(Boolean).join('----'))
+      .filter((l) => l.includes('@'));
   }
   return String(src.text || '')
     .split(/\r?\n/)
     .map((l) => l.trim())
-    .filter(Boolean)
-    .map((l) => {
-      const m = l.match(/^(\S+)[\s,]+(.+)$/); // "email <sep> secret"
-      return m ? { email: m[1].trim(), secret: m[2].trim() } : null;
-    })
-    .filter((x) => x && x.email.includes('@'));
+    .filter((l) => l && l.includes('@'));
 }
 
-async function checkAccount(email, secret, type) {
+async function checkAccount(type, line) {
   let account;
+  let email = (splitLine(line)[0] || '').trim();
   try {
-    account = accountFromFields({ type, email, password: secret });
+    account = accountFromLine(type, line);
+    email = account.user;
   } catch (e) {
     return { email, ok: false, error: e.message };
   }
@@ -161,33 +191,34 @@ async function checkAccount(email, secret, type) {
   }
 }
 
-async function checkMany(accounts, type, concurrency = 10) {
-  const out = new Array(accounts.length);
+async function checkMany(lines, type, concurrency = 10) {
+  const out = new Array(lines.length);
   let i = 0;
   const run = async () => {
-    while (i < accounts.length) {
+    while (i < lines.length) {
       const j = i++;
-      out[j] = await checkAccount(accounts[j].email, accounts[j].secret, type);
+      out[j] = await checkAccount(type, lines[j]);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(concurrency, accounts.length) }, run));
+  await Promise.all(Array.from({ length: Math.min(concurrency, lines.length) }, run));
   return out;
 }
 
 async function handleCheck(req, res, query) {
-  let accounts;
+  let merged;
   try {
     const body = req.method === 'POST' ? await readJsonBody(req) : {};
-    accounts = parseCheckAccounts({ ...query, ...body });
+    merged = { ...query, ...body };
   } catch (e) {
     return sendError(res, e);
   }
-  if (!accounts.length)
-    return sendJson(res, 400, { ok: false, error: 'no accounts — send {"text":"email pw\\nemail pw..."} or {"accounts":[{email,password}]}' });
-  if (accounts.length > 200) return sendJson(res, 400, { ok: false, error: 'too many accounts (max 200 per request)' });
+  const type = merged.email_type || merged.type || 'gmail';
+  const lines = checkLines(merged);
+  if (!lines.length)
+    return sendJson(res, 400, { ok: false, error: 'no accounts — send {"text":"email pw\\n..."} or {"accounts":[{email,password,...}]}' });
+  if (lines.length > 200) return sendJson(res, 400, { ok: false, error: 'too many accounts (max 200 per request)' });
 
-  const type = query.email_type || query.type || 'gmail';
-  const results = await withTimeout(checkMany(accounts, type), 150000, 'check');
+  const results = await withTimeout(checkMany(lines, type), 150000, 'check');
   const alive = results.filter((r) => r.ok).length;
   return sendJson(res, 200, { ok: true, provider: type, total: results.length, alive, dead: results.length - alive, results });
 }

@@ -204,6 +204,7 @@
   </div>
 
   <div class="card" id="view-check" style="display:none">
+    <div class="seg" id="check-seg"></div>
     <label data-i18n="checkLabel"></label>
     <textarea id="check-input" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
     <button class="go" id="check-go"><span id="check-label"></span></button>
@@ -271,6 +272,7 @@ const NAMES = { gmail:'Gmail', ms_imap:'Outlook', mail_com:'mail.com' };
 const TYPES = {};
 const el = (id) => document.getElementById(id);
 let current = 'gmail';
+let checkType = 'gmail';
 let lang = 'en';
 let lastMessages = [];
 try { lang = localStorage.getItem('lang') || ((navigator.language||'en').toLowerCase().startsWith('zh') ? 'zh' : 'en'); } catch(e) {}
@@ -291,7 +293,7 @@ function applyLang(){
   el('lang').textContent = t('langBtn');
   el('go-label').textContent = t('fetch');
   const ck = el('cardkey'); if(ck) ck.placeholder = t('cardPh');
-  const ci = el('check-input'); if(ci) ci.placeholder = t('checkPh');
+  updateCheckPh();
   const cl = el('check-label'); if(cl) cl.textContent = t('checkBtn');
   renderFields();
   loadRecent();
@@ -307,6 +309,16 @@ async function loadTypes(){
     b.dataset.k = k; b.textContent = NAMES[k] || k; b.className = k === current ? 'active' : '';
     b.onclick = () => selectType(k);
     seg.appendChild(b);
+  }
+  const cseg = el('check-seg');
+  if(cseg){
+    cseg.innerHTML = '';
+    for(const k of order){
+      const b = document.createElement('button');
+      b.dataset.k = k; b.textContent = NAMES[k] || k; b.className = k === checkType ? 'active' : '';
+      b.onclick = () => selectCheckType(k);
+      cseg.appendChild(b);
+    }
   }
   applyLang();
 }
@@ -325,6 +337,8 @@ function renderFields(){
   const eg = el('card-eg'); if(eg) eg.textContent = (TYPES[current] && TYPES[current].card) || '';
 }
 function selectType(k){ current = k; const seg = el('seg'); [...seg.children].forEach(c => c.classList.toggle('active', c.dataset.k === k)); renderFields(); }
+function updateCheckPh(){ const ci = el('check-input'); if(ci) ci.placeholder = checkType === 'ms_imap' ? 'email----password----refresh_token----client_id' : t('checkPh'); }
+function selectCheckType(k){ checkType = k; const seg = el('check-seg'); if(seg) [...seg.children].forEach(c => c.classList.toggle('active', c.dataset.k === k)); updateCheckPh(); }
 
 /* one-click card parsing (client-side; mirrors src/account.js) */
 function splitCard(s){
@@ -475,7 +489,7 @@ el('check-go').onclick = async () => {
   btn.disabled = true; el('check-label').innerHTML = '<span class="spin"></span>';
   out.innerHTML = '<div class="state"><div class="big">🔑</div>' + esc(t('checking')) + '</div>';
   try{
-    const r = await fetch('/api/check', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ email_type:'gmail', text }) });
+    const r = await fetch('/api/check', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ email_type: checkType, text }) });
     const j = await r.json();
     if(!j.ok){ out.innerHTML = '<div class="err">' + esc(j.error || ('HTTP ' + r.status)) + '</div>'; return; }
     let h = '<div class="meta-row"><span class="pill">' + j.alive + '/' + j.total + '</span> ' + esc(t('aliveWord')) + '</div>';
