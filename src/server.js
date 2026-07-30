@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { loadEnv } from './env.js';
 import { num, parseSince } from './util.js';
-import { accountFromCard, accountFromQuery, typesInfo } from './account.js';
+import { accountFromCard, accountFromQuery, accountFromFields, typesInfo } from './account.js';
 import { ImapProvider } from './imap-provider.js';
 import { stripContent } from './normalize.js';
 
@@ -110,6 +110,88 @@ async function fetchMail(account, { folder, limit, since, withAttachments }) {
   }
 }
 
+// ── batch credential check ────────────────────────────────────────────────
+// Verify whether each email + password can actually log in (does NOT read mail).
+function parseCheckAccounts(src) {
+  if (Array.isArray(src.accounts)) {
+    return src.accounts
+      .map((a) => ({ email: String(a.email || '').trim(), secret: String(a.password || a.app_password || a.secret || '').trim() }))
+      .filter((x) => x.email.includes('@'));
+  }
+  return String(src.text || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      const m = l.match(/^(\S+)[\s,]+(.+)$/); // "email <sep> secret"
+      return m ? { email: m[1].trim(), secret: m[2].trim() } : null;
+    })
+    .filter((x) => x && x.email.includes('@'));
+}
+
+async function checkAccount(email, secret, type) {
+  let account;
+  try {
+    account = accountFromFields({ type, email, password: secret });
+  } catch (e) {
+    return { email, ok: false, error: e.message };
+  }
+  const provider = new ImapProvider(account);
+  const timeout = new Promise((_, rej) =>
+    setTimeout(() => rej(Object.assign(new Error('timeout'), { timeout: true })), 15000),
+  );
+  try {
+    await Promise.race([provider.connect(), timeout]);
+    let inbox = null;
+    try {
+      const st = await provider.client.status('INBOX', { messages: true });
+      inbox = st.messages;
+    } catch {
+      /* logged in but couldn't read INBOX status — still alive */
+    }
+    return { email, ok: true, inbox };
+  } catch (e) {
+    return { email, ok: false, error: (e.message || String(e)).replace(/^IMAP (login|connect) failed for [^:]*?: /, '') };
+  } finally {
+    try {
+      await provider.disconnect();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+async function checkMany(accounts, type, concurrency = 10) {
+  const out = new Array(accounts.length);
+  let i = 0;
+  const run = async () => {
+    while (i < accounts.length) {
+      const j = i++;
+      out[j] = await checkAccount(accounts[j].email, accounts[j].secret, type);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, accounts.length) }, run));
+  return out;
+}
+
+async function handleCheck(req, res, query) {
+  let accounts;
+  try {
+    const body = req.method === 'POST' ? await readJsonBody(req) : {};
+    accounts = parseCheckAccounts({ ...query, ...body });
+  } catch (e) {
+    return sendError(res, e);
+  }
+  if (!accounts.length)
+    return sendJson(res, 400, { ok: false, error: 'no accounts — send {"text":"email pw\\nemail pw..."} or {"accounts":[{email,password}]}' });
+  if (accounts.length > 200) return sendJson(res, 400, { ok: false, error: 'too many accounts (max 200 per request)' });
+
+  const type = query.email_type || query.type || 'gmail';
+  const results = await withTimeout(checkMany(accounts, type), 150000, 'check');
+  const alive = results.filter((r) => r.ok).length;
+  return sendJson(res, 200, { ok: true, provider: type, total: results.length, alive, dead: results.length - alive, results });
+}
+
 // ── request → params / account ────────────────────────────────────────────
 function readParams(source) {
   const limitRaw = source.limit;
@@ -193,6 +275,10 @@ async function handle(req, res) {
   if (rawPath === '/health') return sendJson(res, 200, { ok: true, service: 'inbox-fetcher' });
   if (rawPath === '/api/types' || rawPath === '/api/fields')
     return sendJson(res, 200, { ok: true, types: typesInfo() });
+  if (rawPath === '/api/check') {
+    if (!tokenOk(req, query)) return sendJson(res, 401, { ok: false, error: 'unauthorized — missing or invalid API token' });
+    return handleCheck(req, res, query);
+  }
   if (rawPath === '/favicon.ico') {
     res.writeHead(204);
     return res.end();
