@@ -4,7 +4,11 @@
   "version": "1.0.0",
   "description": "Desktop app for inbox-fetcher — a unified mail.com / Outlook / Gmail reader.",
   "main": "main.cjs",
-  "author": "liang-senbei",
+  "author": {
+    "name": "liang-senbei",
+    "email": "liang-senbei@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/liang-senbei/inbox-fetcher",
   "license": "MIT",
   "scripts": {
     "start": "electron .",

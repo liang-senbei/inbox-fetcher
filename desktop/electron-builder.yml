@@ -33,6 +33,7 @@ portable:
 
 linux:
   category: Network
+  maintainer: liang-senbei <liang-senbei@users.noreply.github.com>
   target:
     - AppImage
     - deb
