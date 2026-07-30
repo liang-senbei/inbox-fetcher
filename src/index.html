@@ -133,6 +133,14 @@
   .detail iframe{width:100%; min-height:62vh; border:0; background:#fff; border-radius:10px}
   .detail .dtext{white-space:pre-wrap; word-break:break-word; font-size:13.5px; line-height:1.6; color:var(--text); margin:0}
   .detail .datt{display:flex; flex-wrap:wrap; gap:6px; margin-top:14px; padding-top:14px; border-top:1px solid var(--border)}
+  .recent{display:none; flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 16px}
+  .recent .rlabel{font-size:12px; color:var(--faint); margin-right:2px}
+  .recent .rchip{display:inline-flex; align-items:center; gap:7px; max-width:100%; font-size:12.5px; color:var(--text); background:var(--surface-2); border:1px solid var(--border); padding:5px 6px 5px 11px; border-radius:20px; cursor:pointer; transition:.15s}
+  .recent .rchip:hover{border-color:color-mix(in srgb, var(--accent) 45%, var(--border))}
+  .recent .rchip .re{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:180px}
+  .recent .rchip .rt{font-size:10.5px; color:var(--faint)}
+  .recent .rchip .rx{width:17px; height:17px; border-radius:50%; display:grid; place-items:center; color:var(--faint); font-size:14px; line-height:1}
+  .recent .rchip .rx:hover{background:color-mix(in srgb, var(--danger) 18%, transparent); color:var(--danger)}
 </style></head>
 <body><div class="wrap">
   <header>
@@ -150,6 +158,7 @@
 
   <div class="card">
     <div class="seg" id="seg"></div>
+    <div class="recent" id="recent"></div>
     <label for="email" data-i18n="email"></label>
     <div class="field"><input id="email" placeholder="you@example.com" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
     <div id="secret-fields"></div>
@@ -193,6 +202,7 @@ const I18N = {
     netErr: "Network error.", messages: "messages", footer: "Unified IMAP reader · fields at",
     langBtn: "中",
     from_l: "From", to_l: "To", date_l: "Date", attachments_l: "Attachments", noBody: "(no text content)",
+    recent: "Recent",
     note_gmail: "16-char app password (2FA required). Spaces are stripped. Only active accounts log in.",
     note_ms_imap: "Basic auth is disabled on most tenants — commercial accounts use OAuth2 (add refresh_token + client_id). Personal accounts can use an app password.",
     note_mail_com: "IMAP basic auth with the account or an app password.",
@@ -207,6 +217,7 @@ const I18N = {
     netErr: "网络错误。", messages: "封邮件", footer: "统一 IMAP 收件器 · 字段见",
     langBtn: "EN",
     from_l: "发件人", to_l: "收件人", date_l: "时间", attachments_l: "附件", noBody: "（无正文内容）",
+    recent: "最近",
     note_gmail: "16 位应用专用密码（需开启两步验证）。空格会自动去除。仅状态正常的账号可登录。",
     note_ms_imap: "多数租户已禁用基础认证——商业账号走 OAuth2（填 refresh_token + client_id）；个人账号可用应用专用密码。",
     note_mail_com: "IMAP 基础认证，账号密码或应用专用密码均可。",
@@ -236,6 +247,7 @@ function applyLang(){
   el('lang').textContent = t('langBtn');
   el('go-label').textContent = t('fetch');
   renderFields();
+  loadRecent();
 }
 el('lang').onclick = () => { lang = (lang === 'zh' ? 'en' : 'zh'); try{ localStorage.setItem('lang', lang); }catch(e){} applyLang(); };
 
@@ -245,8 +257,8 @@ async function loadTypes(){
   seg.innerHTML = '';
   for(const k of order){
     const b = document.createElement('button');
-    b.textContent = NAMES[k] || k; b.className = k === current ? 'active' : '';
-    b.onclick = () => { current = k; [...seg.children].forEach(c => c.classList.toggle('active', c === b)); renderFields(); };
+    b.dataset.k = k; b.textContent = NAMES[k] || k; b.className = k === current ? 'active' : '';
+    b.onclick = () => selectType(k);
     seg.appendChild(b);
   }
   applyLang();
@@ -263,6 +275,23 @@ function renderFields(){
   else addField(box, 'password', 'password', '••••••••');
   if(current === 'ms_imap'){ addField(box, 'refresh_token', 'refresh_token', ''); addField(box, 'client_id', 'client_id', ''); }
   el('hint').textContent = t('note_' + current) || '';
+}
+function selectType(k){ current = k; const seg = el('seg'); [...seg.children].forEach(c => c.classList.toggle('active', c.dataset.k === k)); renderFields(); }
+
+/* recent accounts (localStorage — email + type only, never the password) */
+function getRecent(){ try{ return JSON.parse(localStorage.getItem('recentAccounts') || '[]'); }catch(e){ return []; } }
+function setRecent(l){ try{ localStorage.setItem('recentAccounts', JSON.stringify(l.slice(0,3))); }catch(e){} loadRecent(); }
+function saveRecent(email, type){ if(!email) return; const l = getRecent().filter(x => x.email !== email); l.unshift({ email, type }); setRecent(l); }
+function removeRecent(email){ setRecent(getRecent().filter(x => x.email !== email)); }
+function loadRecent(){
+  const l = getRecent(), box = el('recent'); if(!box) return;
+  if(!l.length){ box.innerHTML = ''; box.style.display = 'none'; return; }
+  box.style.display = 'flex';
+  let h = '<span class="rlabel">' + esc(t('recent')) + '</span>';
+  for(const it of l){ const em = it.email || '', ty = it.type || 'gmail';
+    h += '<span class="rchip" data-email="' + esc(em) + '" data-type="' + esc(ty) + '" title="' + esc(em) + '"><span class="re">' + esc(em) + '</span><span class="rt">' + esc(NAMES[ty] || ty) + '</span><span class="rx" title="remove">×</span></span>';
+  }
+  box.innerHTML = h;
 }
 
 function initials(s){ const m = (s||'?').replace(/[<>"]/g,'').trim(); const p = m.split(/[\s@._-]+/).filter(Boolean); return ((p[0]||'?')[0] + (p[1]? p[1][0] : '')).toUpperCase(); }
@@ -297,7 +326,7 @@ el('go').onclick = async () => {
         (snip? '<div class="snippet">'+esc(snip)+'</div>':'')+
         (chips? '<div class="chips">'+chips+'</div>':'')+'</div></div>';
     });
-    out.innerHTML = h; lastMessages = j.messages;
+    out.innerHTML = h; lastMessages = j.messages; saveRecent(body.email, current);
   }catch(e){ out.innerHTML = '<div class="err"><b>'+esc(t('netErr'))+'</b><br>'+esc(String(e))+'</div>'; }
   finally{ btn.disabled = false; el('go-label').textContent = t('fetch'); }
 };
@@ -334,6 +363,13 @@ el('out').addEventListener('click', e => { const c = e.target.closest('.msg'); i
 el('overlay').addEventListener('click', closeDetail);
 el('dclose').addEventListener('click', closeDetail);
 document.addEventListener('keydown', e => { if(e.key==='Escape') closeDetail(); });
+el('recent').addEventListener('click', e => {
+  const chip = e.target.closest('.rchip'); if(!chip) return;
+  const email = chip.dataset.email, type = chip.dataset.type;
+  if(e.target.classList.contains('rx')){ removeRecent(email); return; }
+  selectType(type); el('email').value = email;
+  const pw = el('app_password') || el('password'); if(pw) pw.focus();
+});
 el('email').addEventListener('keydown', e => { if(e.key==='Enter') el('go').click(); });
 loadTypes();
 </script>
