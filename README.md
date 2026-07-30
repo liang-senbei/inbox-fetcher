@@ -17,6 +17,7 @@ Three ways to use it:
 - **CLI** (`npm start`) — reads fixed accounts from a local `.env` and prints / exports.
 
 **Live:** the hosted service runs at **https://inbox.omggrow.com**.
+**Integrate** (HTTP API / CLI / library) → see [docs/API.md](docs/API.md).
 
 ## What it does
 

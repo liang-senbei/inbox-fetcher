@@ -17,6 +17,7 @@ import { loadAccounts } from './config.js';
 import { ImapProvider } from './imap-provider.js';
 import { stripContent } from './normalize.js';
 import { parseSince } from './util.js';
+import { accountFromFields } from './account.js';
 
 const HELP = `inbox-fetcher — fetch all mail from mail.com / Microsoft / Gmail over IMAP
 
@@ -36,7 +37,13 @@ Options:
   --no-dedupe                keep cross-folder duplicates (default: de-dupe by Message-ID)
   --help                     show this help
 
-Credentials are read from .env (copy .env.example). See README.md.`;
+Direct fetch (no .env, no server — credentials on the command line):
+  node src/index.js fetch --type <gmail|ms_imap|mail_com> --email <addr> --secret <password> \\
+        [--folder INBOX|all] [--limit 20] [--since 7d] [--json]
+  # Microsoft OAuth: --type ms_imap --email <addr> --refresh-token <t> --client-id <id> [--client-secret <s>]
+
+The .env mode (above) reads fixed accounts; the fetch subcommand takes them per invocation.
+Credentials for .env mode are read from .env (copy .env.example). See README.md.`;
 
 function parseArgs(argv) {
   const out = { _: [] };
@@ -176,6 +183,11 @@ async function run() {
     return;
   }
 
+  // Direct-fetch mode: `fetch` subcommand or an explicit --email — no .env, no server.
+  if (args._[0] === 'fetch' || (args.email && (args.type || args['email-type']))) {
+    return directFetch(args);
+  }
+
   loadEnv();
   const accounts = loadAccounts();
   if (!accounts.length) {
@@ -204,6 +216,67 @@ async function run() {
 
   if (ctx.outStream) await new Promise((r) => ctx.outStream.end(r));
   if (!ctx.listFolders) console.error(`\n═ total: ${grand} message(s) ═`);
+}
+
+// Direct fetch: build an account from CLI flags (no .env), stream and print.
+async function directFetch(args) {
+  let account;
+  try {
+    account = accountFromFields({
+      type: args.type || args['email-type'],
+      email: args.email,
+      password: args.password || args['app-password'] || args.secret,
+      refreshToken: args['refresh-token'],
+      clientId: args['client-id'],
+      clientSecret: args['client-secret'],
+      tenant: args.tenant,
+      host: args.host,
+      port: args.port,
+    });
+  } catch (e) {
+    console.error(`✖ ${e.message}`);
+    process.exitCode = 2;
+    return;
+  }
+
+  const since = parseSince(args.since);
+  const limit = args.limit && args.limit !== true ? parseInt(args.limit, 10) : 20;
+  const folderArg = args.folder && args.folder !== true ? String(args.folder) : 'INBOX';
+  const all = folderArg === 'all' || folderArg === '*';
+  const json = !!args.json;
+
+  const provider = new ImapProvider(account);
+  console.error(`▶ ${account.label} — connecting…`);
+  try {
+    await provider.connect();
+  } catch (e) {
+    console.error(`  ✖ ${e.message}`);
+    process.exitCode = 1;
+    return;
+  }
+  try {
+    const folders = all ? (await provider.listFolders()).map((f) => f.path) : [folderArg];
+    const seen = new Set();
+    let count = 0;
+    for (const fp of folders) {
+      try {
+        for await (const m of provider.messages(fp, { since, limit })) {
+          if (all && m.messageId) {
+            if (seen.has(m.messageId)) continue;
+            seen.add(m.messageId);
+          }
+          count++;
+          if (json) console.log(JSON.stringify(stripContent(m)));
+          else console.log(`  ${account.name}/${fp}  ${fmtMsg(m)}`);
+        }
+      } catch (e) {
+        console.error(`  ✖ folder ${fp}: ${e.message}`);
+      }
+    }
+    console.error(`  ✓ ${count} message(s)`);
+  } finally {
+    await provider.disconnect();
+  }
 }
 
 run().catch((e) => {

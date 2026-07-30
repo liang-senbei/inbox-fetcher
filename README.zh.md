@@ -16,6 +16,7 @@
 - **命令行**（`npm start`）——从本地 `.env` 读固定账号，打印 / 导出。
 
 **已上线：** 在线服务运行于 **https://inbox.omggrow.com**。
+**程序化集成**（HTTP API / 命令行 / 库）→ 见 [docs/API.md](docs/API.md)。
 
 ## 它做什么
 

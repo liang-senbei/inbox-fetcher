@@ -9,7 +9,8 @@
 - **这个 agent 负责**：从零实现这个收件服务本身。
 - **两种入口**：
   - **HTTP 服务（主）**：`npm install` → `npm run serve`（默认 `:8787`，`PORT` 可改）。端点：`GET /`(网页表单) `GET /health` `GET /api/types`(每种所需字段) `GET /api/<email>----<secret>?email_type=<type>`(复刻 ms.lqqq.cc 的 drop-in) `GET|POST /api/mail`(干净 JSON API，POST body 传凭据不进 URL)。旋钮：`folder`(默认 INBOX，`all`=全部)、`limit`(默认 20，`0`/`all`=不限)、`since`(ISO 或 7d/24h/30m)、`with_attachments=1`。
-  - **CLI（次）**：`cp .env.example .env` 填号 → `npm start`（`--provider/--folder/--since/--limit/--json/--out/--save-attachments/--list-folders/--no-dedupe`）。冒烟 `npm run smoke -- gmail`。
+  - **CLI（次）**：① `.env` 模式 `npm start`（读固定账号；`--provider/--folder/--since/--limit/--json/--out/--save-attachments/--list-folders/--no-dedupe`）。② **命令行直取**（不走 .env/不起服务，给外部集成用）：`node src/index.js fetch --type gmail --email x --secret <app_pw> [--folder INBOX|all --limit 20 --since 7d --json]`；微软 OAuth 用 `--refresh-token --client-id`。冒烟 `npm run smoke -- gmail`。
+  - **集成文档**：`docs/API.md`（HTTP API + 命令行 + 当库 import 三种，含 curl/Node/Python/Go 示例）——给 n1 之类外部项目调用。
 - **部署（线上·公网·开源·无鉴权，2026-07-29 上线）**：
   - **域名（主入口）**：**https://inbox.omggrow.com**（Cloudflare Tunnel + HTTPS；备用裸 IP `http://149.88.68.193:8787`）。
   - **跑在 hk13** = `ecs2366442859`（公网 `149.88.68.193`，ssh 别名 `hk13`，Alibaba ECS，`/root/inbox-fetcher/`）。**为什么必须 hk13**：三家 IMAP 都走 993，**只有 hk13 出站 993 通**——hk14/hk16(64.90.22.236) 出站 993 全被云厂商封、hk15 无解析。所以 serving 只能落 hk13（组长要"挪出 hk13"因 993 限制暂做不到，除非 hk16 serving + SOCKS 中继 hk13 出站，会引入脆弱隧道，未采用）。
