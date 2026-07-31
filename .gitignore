@@ -25,3 +25,11 @@ downloads/
 # os / editor
 .DS_Store
 .vscode/
+
+# team account registry DB (plaintext creds — NEVER commit; public repo)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3

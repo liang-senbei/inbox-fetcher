@@ -7,7 +7,7 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "serve": "node src/server.js",
+    "serve": "node --experimental-sqlite src/server.js",
     "smoke": "node smoke.mjs",
     "test": "node test/normalize.test.mjs && node test/account.test.mjs"
   },

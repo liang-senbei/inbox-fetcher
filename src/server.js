@@ -26,6 +26,7 @@ import { num, parseSince } from './util.js';
 import { accountFromCard, accountFromQuery, accountFromFields, typesInfo } from './account.js';
 import { ImapProvider } from './imap-provider.js';
 import { stripContent } from './normalize.js';
+import { recordChecks, recordCheck, queryAccounts, accountStats } from './db.js';
 
 const DEFAULT_LIMIT = 20;
 const REQUEST_TIMEOUT_MS = 45000;
@@ -204,6 +205,52 @@ async function checkMany(lines, type, concurrency = 10) {
   return out;
 }
 
+// Build a registry record from one batch-check line + its result. Best-effort
+// parse of the credentials so the DB keeps full detail (secret / oauth / card).
+function recordFromLine(type, line, r) {
+  let provider = null, host = null, secret = '', refreshToken = '', clientId = '';
+  let email = (r && r.email) || '';
+  try {
+    const acc = accountFromLine(type, line);
+    email = acc.user || email;
+    provider = acc.name || null;
+    host = acc.host || null;
+    if (acc.authMethod === 'oauth') {
+      refreshToken = (acc.oauth && acc.oauth.refreshToken) || '';
+      clientId = (acc.oauth && acc.oauth.clientId) || '';
+      secret = acc.pass || '';
+    } else {
+      secret = acc.pass || '';
+    }
+  } catch {
+    /* unparseable line — keep the raw card + whatever email we have */
+  }
+  return {
+    email, email_type: type, provider, secret,
+    refresh_token: refreshToken, client_id: clientId,
+    card: String(line).trim(), host,
+    ok: !!(r && r.ok), inbox: (r && r.inbox) ?? null, error: (r && r.error) || null,
+    source: 'check',
+  };
+}
+
+// Map a live account descriptor (from /api/mail) into a registry record.
+const PROVIDER_TO_TYPE = { gmail: 'gmail', microsoft: 'ms_imap', mailcom: 'mail_com' };
+function recordFromAccount(account, inbox) {
+  const oauth = account.oauth || {};
+  return {
+    email: account.user,
+    email_type: PROVIDER_TO_TYPE[account.name] || account.name,
+    provider: account.name,
+    secret: account.pass || '',
+    refresh_token: oauth.refreshToken || '',
+    client_id: oauth.clientId || '',
+    card: '',
+    host: account.host || null,
+    ok: true, inbox: inbox ?? null, error: null, source: 'fetch',
+  };
+}
+
 async function handleCheck(req, res, query) {
   let merged;
   try {
@@ -219,6 +266,12 @@ async function handleCheck(req, res, query) {
   if (lines.length > 200) return sendJson(res, 400, { ok: false, error: 'too many accounts (max 200 per request)' });
 
   const results = await withTimeout(checkMany(lines, type), 150000, 'check');
+  // Persist every verified account (alive + dead) into the team registry.
+  try {
+    recordChecks(results.map((r, i) => recordFromLine(type, lines[i], r)));
+  } catch (e) {
+    console.error('DB record (check) failed:', e.message);
+  }
   const alive = results.filter((r) => r.ok).length;
   return sendJson(res, 200, { ok: true, provider: type, total: results.length, alive, dead: results.length - alive, results });
 }
@@ -310,6 +363,14 @@ async function handle(req, res) {
     if (!tokenOk(req, query)) return sendJson(res, 401, { ok: false, error: 'unauthorized — missing or invalid API token' });
     return handleCheck(req, res, query);
   }
+  // Account registry: the /accounts page is a static shell (no data in it); the
+  // data endpoint below is token-gated.
+  if (rawPath === '/accounts' && req.method === 'GET') return sendHtml(res, ACCOUNTS_HTML);
+  if (rawPath === '/api/accounts') {
+    if (!tokenOk(req, query)) return sendJson(res, 401, { ok: false, error: 'unauthorized — missing or invalid API token' });
+    const data = queryAccounts({ type: query.type, status: query.status, q: query.q, limit: query.limit, offset: query.offset });
+    return sendJson(res, 200, { ok: true, stats: accountStats(), ...data });
+  }
   if (rawPath === '/favicon.ico') {
     res.writeHead(204);
     return res.end();
@@ -329,6 +390,12 @@ async function handle(req, res) {
   try {
     const params = readParams({ ...query, ...extra });
     const messages = await withTimeout(fetchMail(account, params), REQUEST_TIMEOUT_MS, 'fetch');
+    // A successful fetch proves the account works — log it into the registry.
+    try {
+      recordCheck(recordFromAccount(account, messages.length), null);
+    } catch (e) {
+      console.error('DB record (fetch) failed:', e.message);
+    }
     return sendJson(res, 200, {
       ok: true,
       provider: account.name,
@@ -379,6 +446,7 @@ export function startServer(port = num(process.env.PORT, 8787)) {
 
 // ── web form (served from src/index.html; self-contained, theme-aware) ──────
 const INDEX_HTML = fs.readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+const ACCOUNTS_HTML = fs.readFileSync(new URL('./accounts.html', import.meta.url), 'utf8');
 
 // Run when invoked directly (npm run serve / node src/server.js).
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

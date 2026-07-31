@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>账号登记 · Inbox Fetcher</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f7f9; --fg:#1a1a1a; --card:#fff; --muted:#666; --border:#dcdfe4; --accent:#2d6cdf; --ok:#137333; --bad:#c5221f; --chip:#eef1f6; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#15171b; --fg:#e8e8e8; --card:#1e2127; --muted:#9aa0a6; --border:#333; --accent:#5b8def; --ok:#5bb974; --bad:#ee6f6b; --chip:#262a31; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--fg); }
+  .wrap { max-width:1200px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:20px; margin:0 0 2px; }
+  .sub { color:var(--muted); margin:0 0 16px; font-size:13px; }
+  .bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; background:var(--card); border:1px solid var(--border); border-radius:12px; padding:12px; margin-bottom:14px; }
+  .bar input, .bar select { padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:transparent; color:var(--fg); font:inherit; }
+  .bar input[type=search]{ min-width:200px; flex:1; }
+  .bar button { padding:8px 14px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+  .bar button.ghost { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  .stats { display:flex; gap:16px; flex-wrap:wrap; margin-bottom:14px; color:var(--muted); font-size:13px; }
+  .stats b { color:var(--fg); font-size:16px; }
+  .stat { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:8px 14px; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+  th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--border); font-size:13px; vertical-align:top; }
+  th { color:var(--muted); font-weight:600; white-space:nowrap; position:sticky; top:0; background:var(--card); }
+  tr:last-child td { border-bottom:0; }
+  td.email { font-weight:600; word-break:break-all; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; background:var(--chip); font-size:12px; }
+  .s-alive { color:var(--ok); font-weight:700; }
+  .s-dead { color:var(--bad); font-weight:700; }
+  .card-cell { max-width:280px; }
+  .card-val { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; color:var(--muted); word-break:break-all; cursor:pointer; }
+  .card-val:hover { color:var(--accent); }
+  .muted { color:var(--muted); }
+  .err { color:var(--bad); max-width:220px; word-break:break-word; }
+  .empty { text-align:center; color:var(--muted); padding:40px; }
+  .foot { margin-top:12px; display:flex; gap:10px; align-items:center; color:var(--muted); font-size:13px; }
+  .foot button { padding:6px 12px; border:1px solid var(--border); border-radius:8px; background:transparent; color:var(--fg); cursor:pointer; }
+  .foot button:disabled { opacity:.4; cursor:default; }
+  .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--fg); color:var(--bg); padding:8px 16px; border-radius:8px; font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; }
+  .toast.show { opacity:.95; }
+</style></head>
+<body><div class="wrap">
+  <h1>账号登记 <span class="muted" style="font-size:13px;font-weight:400">团队用过 / 校验过的邮箱账号</span></h1>
+  <p class="sub">每次批量验号、收信都会留痕。凭据明文存服务器本地库（不入库到 git），仅本页 + API 可查。</p>
+
+  <div class="bar">
+    <input type="password" id="token" placeholder="API Token（首次填一次，存本机）" autocomplete="off" />
+    <select id="type">
+      <option value="all">全部类型</option>
+      <option value="gmail">Gmail</option>
+      <option value="ms_imap">Microsoft</option>
+      <option value="mail_com">mail.com</option>
+    </select>
+    <select id="status">
+      <option value="all">全部状态</option>
+      <option value="alive">可用 alive</option>
+      <option value="dead">失效 dead</option>
+    </select>
+    <input type="search" id="q" placeholder="搜索 邮箱 / 卡密…" />
+    <button id="refresh">查询</button>
+    <button class="ghost" id="export">导出 CSV</button>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <table>
+    <thead><tr>
+      <th>邮箱</th><th>类型</th><th>状态</th><th>收件</th><th>卡密（点击复制）</th>
+      <th>最近校验</th><th>次数</th><th>错误</th>
+    </tr></thead>
+    <tbody id="rows"><tr><td colspan="8" class="empty">填入 Token 后点「查询」。</td></tr></tbody>
+  </table>
+
+  <div class="foot">
+    <button id="prev">← 上一页</button>
+    <span id="pageinfo">—</span>
+    <button id="next">下一页 →</button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+let OFFSET = 0, LIMIT = 200, TOTAL = 0, LASTROWS = [];
+
+$('token').value = localStorage.getItem('if_token') || '';
+$('token').addEventListener('change', () => localStorage.setItem('if_token', $('token').value.trim()));
+$('refresh').addEventListener('click', () => { OFFSET = 0; load(); });
+$('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { OFFSET = 0; load(); } });
+$('type').addEventListener('change', () => { OFFSET = 0; load(); });
+$('status').addEventListener('change', () => { OFFSET = 0; load(); });
+$('prev').addEventListener('click', () => { if (OFFSET > 0) { OFFSET = Math.max(0, OFFSET - LIMIT); load(); } });
+$('next').addEventListener('click', () => { if (OFFSET + LIMIT < TOTAL) { OFFSET += LIMIT; load(); } });
+$('export').addEventListener('click', exportCsv);
+
+function token() { return $('token').value.trim(); }
+function authHeaders() { return token() ? { 'Authorization': 'Bearer ' + token() } : {}; }
+
+async function load() {
+  const params = new URLSearchParams({
+    type: $('type').value, status: $('status').value, q: $('q').value.trim(),
+    limit: LIMIT, offset: OFFSET,
+  });
+  $('rows').innerHTML = '<tr><td colspan="8" class="empty">加载中…</td></tr>';
+  let j;
+  try {
+    const r = await fetch('/api/accounts?' + params, { headers: authHeaders() });
+    j = await r.json();
+    if (!j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  } catch (e) {
+    $('rows').innerHTML = '<tr><td colspan="8" class="empty" style="color:var(--bad)">加载失败：' + esc(e.message) + '</td></tr>';
+    return;
+  }
+  TOTAL = j.total; LASTROWS = j.accounts || [];
+  renderStats(j.stats);
+  renderRows(LASTROWS);
+  $('pageinfo').textContent = TOTAL ? (OFFSET + 1) + '–' + Math.min(OFFSET + LIMIT, TOTAL) + ' / ' + TOTAL : '0';
+  $('prev').disabled = OFFSET <= 0;
+  $('next').disabled = OFFSET + LIMIT >= TOTAL;
+}
+
+function renderStats(s) {
+  if (!s) { $('stats').innerHTML = ''; return; }
+  let h = '<span class="stat">总计 <b>' + s.total + '</b></span>'
+        + '<span class="stat">可用 <b class="s-alive">' + s.alive + '</b></span>'
+        + '<span class="stat">失效 <b class="s-dead">' + s.dead + '</b></span>';
+  for (const t of (s.byType || [])) h += '<span class="stat">' + esc(t.email_type) + ' <b>' + t.c + '</b><span class="muted"> / 活 ' + (t.alive || 0) + '</span></span>';
+  $('stats').innerHTML = h;
+}
+
+function renderRows(rows) {
+  if (!rows.length) { $('rows').innerHTML = '<tr><td colspan="8" class="empty">没有匹配的账号。</td></tr>'; return; }
+  $('rows').innerHTML = rows.map((a) => {
+    const st = a.status === 'alive' ? '<span class="s-alive">● 可用</span>' : '<span class="s-dead">● 失效</span>';
+    const card = a.card || '';
+    return '<tr>'
+      + '<td class="email">' + esc(a.email) + '</td>'
+      + '<td><span class="tag">' + esc(a.email_type) + '</span></td>'
+      + '<td>' + st + '</td>'
+      + '<td>' + (a.inbox_count == null ? '<span class="muted">—</span>' : a.inbox_count) + '</td>'
+      + '<td class="card-cell"><span class="card-val" title="点击复制" data-card="' + esc(card) + '">' + esc(card || '—') + '</span></td>'
+      + '<td class="muted">' + fmt(a.last_checked_at) + '</td>'
+      + '<td>' + a.check_count + '<span class="muted">/活' + a.alive_count + '</span></td>'
+      + '<td class="err">' + esc(a.last_error || '') + '</td>'
+      + '</tr>';
+  }).join('');
+  for (const el of document.querySelectorAll('.card-val')) {
+    el.addEventListener('click', () => copy(el.dataset.card));
+  }
+}
+
+function exportCsv() {
+  if (!LASTROWS.length) { toast('没有数据可导出'); return; }
+  const head = ['email','email_type','provider','secret','refresh_token','client_id','card','host','status','inbox_count','last_error','source','first_seen_at','last_checked_at','check_count','alive_count'];
+  const cell = (v) => { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const csv = head.join(',') + '\n' + LASTROWS.map((r) => head.map((k) => cell(r[k])).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'accounts-' + $('type').value + '-' + $('status').value + '.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function copy(text) {
+  if (!text) return;
+  navigator.clipboard.writeText(text).then(() => toast('已复制卡密')).catch(() => toast('复制失败'));
+}
+let toastTimer;
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1400);
+}
+function fmt(iso) { if (!iso) return '—'; const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString(); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c])); }
+
+if (token()) load();
+</script>
+</body></html>
