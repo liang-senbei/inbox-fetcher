@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Inbox Fetcher</title>
+<style>
+  :root { color-scheme: light dark; --bg:#0f1115; --fg:#e8e8e8; --card:#1a1d24; --muted:#9aa0a6; --border:#2b2f37; --accent:#5b8def; --ok:#5bb974; --bad:#ee6f6b; --chip:#232733; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f4f6f9; --fg:#1a1a1a; --card:#fff; --muted:#666; --border:#dde1e7; --accent:#2d6cdf; --ok:#137333; --bad:#c5221f; --chip:#eef1f6; } }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; }
+  body { font:15px/1.5 system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--fg); display:flex; flex-direction:column; }
+  header { padding:calc(env(safe-area-inset-top) + 12px) 16px 12px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); background:var(--card); }
+  header .logo { font-size:22px; }
+  header h1 { font-size:17px; margin:0; flex:1; }
+  header button.gear { background:none; border:0; font-size:20px; color:var(--muted); padding:6px; cursor:pointer; }
+  main { flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+  .view { display:none; padding:14px 16px 90px; }
+  .view.active { display:block; }
+  .field { margin-bottom:12px; }
+  label { display:block; font-size:13px; color:var(--muted); margin-bottom:5px; }
+  input, select, textarea { width:100%; padding:11px 12px; border:1px solid var(--border); border-radius:10px; background:var(--bg); color:var(--fg); font:inherit; }
+  textarea { min-height:120px; resize:vertical; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; }
+  .row { display:flex; gap:10px; } .row > * { flex:1; }
+  button.primary { width:100%; padding:13px; border:0; border-radius:10px; background:var(--accent); color:#fff; font:inherit; font-weight:600; cursor:pointer; margin-top:4px; }
+  button.primary:disabled { opacity:.55; }
+  button.ghost { background:transparent; border:1px solid var(--accent); color:var(--accent); }
+  .status { font-size:13px; color:var(--muted); margin:10px 0; min-height:20px; }
+  .status.ok { color:var(--ok); } .status.error { color:var(--bad); } .status.loading { color:var(--accent); }
+  .note { font-size:12px; color:var(--muted); margin-top:5px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:12px; margin-bottom:10px; }
+  /* settings sheet */
+  .sheet { position:fixed; inset:0; background:rgba(0,0,0,.5); display:none; align-items:flex-end; z-index:20; }
+  .sheet.open { display:flex; }
+  .sheet-inner { background:var(--card); width:100%; border-radius:16px 16px 0 0; padding:18px 16px calc(env(safe-area-inset-bottom) + 18px); max-height:85%; overflow-y:auto; }
+  .sheet h2 { margin:0 0 12px; font-size:16px; }
+  /* mail list */
+  .mail { border-bottom:1px solid var(--border); padding:11px 2px; cursor:pointer; }
+  .mail .s { font-weight:600; margin-bottom:2px; }
+  .mail .m { font-size:12px; color:var(--muted); display:flex; gap:8px; }
+  .mail .m .from { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .detail-head { margin-bottom:10px; }
+  .detail-head .subj { font-size:16px; font-weight:700; margin-bottom:6px; }
+  .kv { font-size:13px; color:var(--muted); margin:2px 0; word-break:break-all; }
+  iframe.body { width:100%; min-height:320px; border:1px solid var(--border); border-radius:10px; background:#fff; }
+  pre.body { white-space:pre-wrap; word-break:break-word; background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:12px; font-size:13px; }
+  .back { background:none; border:0; color:var(--accent); font:inherit; padding:8px 0; cursor:pointer; }
+  .att { font-size:13px; color:var(--muted); padding:6px 0; border-top:1px dashed var(--border); }
+  /* check results */
+  .crow { display:flex; gap:8px; align-items:center; padding:7px 2px; border-bottom:1px solid var(--border); font-size:13px; }
+  .crow .em { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .bar-outer { height:8px; background:var(--chip); border-radius:99px; overflow:hidden; margin:8px 0; }
+  .bar-inner { height:100%; background:var(--accent); width:0; transition:width .2s; }
+  .pill { display:inline-block; padding:1px 9px; border-radius:99px; background:var(--chip); font-size:12px; }
+  .s-alive { color:var(--ok); font-weight:700; } .s-dead { color:var(--bad); font-weight:700; }
+  .stat { display:inline-block; background:var(--card); border:1px solid var(--border); border-radius:9px; padding:6px 11px; margin:0 6px 6px 0; font-size:13px; color:var(--muted); }
+  .stat b { color:var(--fg); }
+  .acc { background:var(--card); border:1px solid var(--border); border-radius:11px; padding:11px; margin-bottom:9px; }
+  .acc .top { display:flex; align-items:center; gap:8px; }
+  .acc .em { flex:1; font-weight:600; word-break:break-all; }
+  .acc .meta { font-size:12px; color:var(--muted); margin-top:5px; }
+  .acc .card-line { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; color:var(--muted); word-break:break-all; margin-top:6px; cursor:pointer; }
+  .acc .card-line:active { color:var(--accent); }
+  .empty { text-align:center; color:var(--muted); padding:36px 10px; }
+  /* tab bar */
+  nav.tabs { position:fixed; bottom:0; left:0; right:0; display:flex; background:var(--card); border-top:1px solid var(--border); padding-bottom:env(safe-area-inset-bottom); z-index:10; }
+  nav.tabs button { flex:1; background:none; border:0; padding:10px 4px; color:var(--muted); font:inherit; font-size:11px; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:3px; }
+  nav.tabs button .ic { font-size:19px; }
+  nav.tabs button.active { color:var(--accent); }
+  .toast { position:fixed; bottom:78px; left:50%; transform:translateX(-50%); background:var(--fg); color:var(--bg); padding:9px 16px; border-radius:9px; font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; z-index:30; }
+  .toast.show { opacity:.96; }
+</style></head>
+<body>
+<header>
+  <span class="logo">✉️</span>
+  <h1>Inbox Fetcher</h1>
+  <button class="gear" id="gear" title="设置">⚙️</button>
+</header>
+
+<main>
+  <!-- 收件 -->
+  <section class="view active" id="v-fetch">
+    <div id="fetch-form">
+      <div class="field">
+        <label>邮箱类型</label>
+        <select id="f-type"></select>
+        <p class="note" id="f-note"></p>
+      </div>
+      <div class="field">
+        <label>邮箱地址</label>
+        <input id="f-email" type="email" autocapitalize="none" autocomplete="off" placeholder="you@example.com" />
+      </div>
+      <div id="f-secrets"></div>
+      <div class="row">
+        <div class="field"><label>文件夹</label><input id="f-folder" value="INBOX" /></div>
+        <div class="field"><label>数量</label><input id="f-limit" value="20" inputmode="numeric" /></div>
+      </div>
+      <div class="field"><label>起始（可空 / 7d / 24h / 2026-07-01）</label><input id="f-since" placeholder="留空=全部" /></div>
+      <button class="primary" id="f-go">拉取邮件</button>
+    </div>
+    <div class="status" id="f-status"></div>
+    <div id="f-list"></div>
+    <div id="f-detail"></div>
+  </section>
+
+  <!-- 批量验号 -->
+  <section class="view" id="v-check">
+    <div class="field">
+      <label>邮箱类型</label>
+      <select id="c-type"></select>
+    </div>
+    <div class="field">
+      <label>粘贴账号（每行：邮箱 密码 / 卡密）</label>
+      <textarea id="c-input" placeholder="you@gmail.com abcd efgh ijkl mnop&#10;you@outlook.com----pass----rt----cid"></textarea>
+      <p class="note">只登录验证、不读邮件。结果自动登记入库。</p>
+    </div>
+    <button class="primary" id="c-go">批量检测</button>
+    <div class="status" id="c-status"></div>
+    <div class="bar-outer" id="c-bar" hidden><div class="bar-inner" id="c-bar-in"></div></div>
+    <div id="c-summary"></div>
+    <div id="c-rows"></div>
+  </section>
+
+</main>
+
+<nav class="tabs">
+  <button data-view="v-fetch" class="active"><span class="ic">📥</span>收件</button>
+  <button data-view="v-check"><span class="ic">✅</span>验号</button>
+</nav>
+
+<!-- 设置面板 -->
+<div class="sheet" id="sheet">
+  <div class="sheet-inner">
+    <h2>服务器设置</h2>
+    <div class="field">
+      <label>服务器地址</label>
+      <input id="s-base" autocapitalize="none" autocomplete="off" placeholder="https://inbox.omggrow.com" />
+      <p class="note">收信服务后端地址，例如 https://inbox.omggrow.com</p>
+    </div>
+    <div class="field">
+      <label>API Token</label>
+      <input id="s-token" type="password" autocomplete="off" placeholder="INBOX_FETCHER_TOKEN" />
+    </div>
+    <div class="status" id="s-status"></div>
+    <div class="row">
+      <button class="primary ghost" id="s-test">测试连接</button>
+      <button class="primary" id="s-save">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const TYPES = {};
+
+// ── config ────────────────────────────────────────────────────────────────
+function base() { return (localStorage.getItem('if_base') || '').replace(/\/+$/, ''); }
+function token() { return localStorage.getItem('if_token') || ''; }
+function configured() { return !!base(); }
+
+async function api(path, opts = {}) {
+  if (!configured()) throw new Error('请先在右上角 ⚙️ 设置服务器地址');
+  const headers = Object.assign({}, opts.headers || {});
+  if (token()) headers['Authorization'] = 'Bearer ' + token();
+  const r = await fetch(base() + path, Object.assign({}, opts, { headers }));
+  const ct = r.headers.get('content-type') || '';
+  const data = ct.includes('json') ? await r.json() : await r.text();
+  if (typeof data === 'object' && data && data.ok === false) {
+    const e = new Error(data.error || ('HTTP ' + r.status)); e.data = data; throw e;
+  }
+  if (!r.ok && typeof data !== 'object') throw new Error('HTTP ' + r.status);
+  return data;
+}
+
+// ── settings sheet ─────────────────────────────────────────────────────────
+$('gear').onclick = () => { $('s-base').value = base(); $('s-token').value = token(); $('s-status').textContent = ''; $('sheet').classList.add('open'); };
+$('sheet').onclick = (e) => { if (e.target === $('sheet')) $('sheet').classList.remove('open'); };
+$('s-save').onclick = () => {
+  localStorage.setItem('if_base', $('s-base').value.trim());
+  localStorage.setItem('if_token', $('s-token').value.trim());
+  $('sheet').classList.remove('open'); toast('已保存'); init();
+};
+$('s-test').onclick = async () => {
+  const b = $('s-base').value.trim().replace(/\/+$/, '');
+  setS('s-status', '测试中…', 'loading');
+  try {
+    const r = await fetch(b + '/health'); const j = await r.json();
+    setS('s-status', j.ok ? '✅ 连接正常：' + (j.service || '') : '返回异常', j.ok ? 'ok' : 'error');
+  } catch (e) { setS('s-status', '❌ 连不上：' + e.message, 'error'); }
+};
+
+// ── tabs ───────────────────────────────────────────────────────────────────
+for (const btn of document.querySelectorAll('nav.tabs button')) {
+  btn.onclick = () => {
+    for (const b of document.querySelectorAll('nav.tabs button')) b.classList.toggle('active', b === btn);
+    for (const v of document.querySelectorAll('.view')) v.classList.toggle('active', v.id === btn.dataset.view);
+  };
+}
+
+// ── types / fetch form ──────────────────────────────────────────────────────
+async function init() {
+  if (!configured()) { $('f-status').textContent = '👋 请先点右上角 ⚙️ 填服务器地址和 Token。'; return; }
+  try {
+    const j = await api('/api/types');
+    Object.assign(TYPES, j.types || {});
+  } catch (e) { setS('f-status', '加载类型失败：' + e.message, 'error'); return; }
+  fillTypeSelects(); renderSecrets(); $('f-status').textContent = '';
+}
+function fillTypeSelects() {
+  for (const sel of [$('f-type'), $('c-type')]) {
+    sel.innerHTML = '';
+    for (const [k, v] of Object.entries(TYPES)) {
+      const o = document.createElement('option'); o.value = k; o.textContent = v.label || k; sel.appendChild(o);
+    }
+  }
+}
+$('f-type').onchange = renderSecrets;
+function renderSecrets() {
+  const t = $('f-type').value; const spec = TYPES[t]; if (!spec) return;
+  $('f-note').textContent = spec.note || '';
+  const box = $('f-secrets'); box.innerHTML = '';
+  const add = (id, label, ph, pw) => {
+    const f = document.createElement('div'); f.className = 'field';
+    f.innerHTML = '<label>' + label + '</label>';
+    const i = document.createElement('input'); i.id = id; i.placeholder = ph || ''; i.autocomplete = 'off'; i.autocapitalize = 'none';
+    if (pw) i.type = 'password';
+    f.appendChild(i); box.appendChild(f);
+  };
+  if (t === 'gmail') add('f-app_password', '应用专用密码（16 位）', 'abcd efgh ijkl mnop', true);
+  else if (t === 'mail_com') add('f-password', '密码', '', true);
+  else if (t === 'ms_imap') { add('f-password', '密码（个人 / App 密码）', '', true); add('f-refresh_token', 'refresh_token（企业 OAuth，可选）', '', false); add('f-client_id', 'client_id（可选）', '', false); }
+}
+
+$('f-go').onclick = doFetch;
+async function doFetch() {
+  const t = $('f-type').value;
+  const body = { email_type: t, email: $('f-email').value.trim(), folder: $('f-folder').value.trim() || 'INBOX', limit: $('f-limit').value.trim() || '20', since: $('f-since').value.trim() };
+  for (const k of ['app_password', 'password', 'refresh_token', 'client_id']) { const n = $('f-' + k); if (n && n.value.trim()) body[k] = n.value.trim(); }
+  $('f-detail').innerHTML = ''; $('f-list').innerHTML = '';
+  setBtn('f-go', true, '拉取中…'); setS('f-status', '正在连接拉取…', 'loading');
+  try {
+    const j = await api('/api/mail', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    setS('f-status', '✅ 共 ' + j.count + ' 封 · ' + j.email, 'ok');
+    renderMails(j.messages || []);
+  } catch (e) { setS('f-status', '❌ ' + e.message, 'error'); }
+  finally { setBtn('f-go', false, '拉取邮件'); }
+}
+function renderMails(list) {
+  const box = $('f-list');
+  if (!list.length) { box.innerHTML = '<div class="empty">该文件夹暂无邮件。</div>'; return; }
+  box.innerHTML = '';
+  list.forEach((m, i) => {
+    const d = document.createElement('div'); d.className = 'mail';
+    d.innerHTML = '<div class="s">' + esc(m.subject || '（无主题）') + '</div><div class="m"><span class="from">' + esc(fromName(m.from)) + '</span><span>' + fmt(m.date) + (m.attachments && m.attachments.length ? ' 📎' + m.attachments.length : '') + '</span></div>';
+    d.onclick = () => showMail(m);
+    box.appendChild(d);
+  });
+}
+function showMail(m) {
+  $('f-list').innerHTML = ''; $('f-status').textContent = '';
+  const d = $('f-detail');
+  const atts = (m.attachments || []).map((a) => '<div class="att">📎 ' + esc(a.filename || '附件') + ' · ' + (a.contentType || '') + ' · ' + fmtSize(a.size) + '</div>').join('');
+  d.innerHTML = '<button class="back">← 返回列表</button><div class="card"><div class="detail-head"><div class="subj">' + esc(m.subject || '（无主题）') + '</div><div class="kv">发件人：' + esc(m.from || '') + '</div>' + (m.to ? '<div class="kv">收件人：' + esc(m.to) + '</div>' : '') + '<div class="kv">日期：' + fmt(m.date, true) + '</div></div>' + atts + '<div id="mail-body"></div></div>';
+  d.querySelector('.back').onclick = () => { d.innerHTML = ''; doRerenderList(); };
+  const bodyBox = d.querySelector('#mail-body');
+  if (m.html) {
+    const shell = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src \'none\';object-src \'none\'"><style>html,body{margin:0}body{font:14px/1.55 system-ui,sans-serif;padding:12px;color:#111;background:#fff}img{max-width:100%;height:auto}</style>' + m.html;
+    const f = document.createElement('iframe'); f.className = 'body'; f.setAttribute('sandbox', '');
+    f.srcdoc = shell; bodyBox.appendChild(f);
+  } else {
+    const p = document.createElement('pre'); p.className = 'body'; p.textContent = m.text || '（无正文）'; bodyBox.appendChild(p);
+  }
+  window.scrollTo(0, 0);
+  LAST_MAILS = LAST_MAILS; // keep
+}
+let LAST_MAILS = [];
+function doRerenderList() { renderMails(LAST_MAILS); }
+const _origRenderMails = renderMails;
+renderMails = function (l) { LAST_MAILS = l; _origRenderMails(l); };
+
+// ── batch check ──────────────────────────────────────────────────────────────
+$('c-go').onclick = runCheck;
+async function runCheck() {
+  const lines = $('c-input').value.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.includes('@'));
+  if (!lines.length) { $('c-input').focus(); return; }
+  const type = $('c-type').value;
+  setBtn('c-go', true, '检测中…'); $('c-rows').innerHTML = ''; $('c-summary').innerHTML = '';
+  $('c-bar').hidden = false; $('c-bar-in').style.width = '0';
+  const BATCH = 50; let done = 0, alive = 0; const total = lines.length;
+  setS('c-status', '检测中… 0/' + total, 'loading');
+  try {
+    for (let i = 0; i < total; i += BATCH) {
+      const chunk = lines.slice(i, i + BATCH);
+      const j = await api('/api/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email_type: type, text: chunk.join('\n') }) });
+      for (const r of (j.results || [])) { done++; if (r.ok) alive++; $('c-rows').appendChild(checkRow(r)); }
+      $('c-bar-in').style.width = Math.round(done / total * 100) + '%';
+      $('c-summary').innerHTML = '<span class="stat">进度 <b>' + done + '/' + total + '</b></span><span class="stat">可用 <b class="s-alive">' + alive + '</b></span><span class="stat">失效 <b class="s-dead">' + (done - alive) + '</b></span>';
+      setS('c-status', '检测中… ' + done + '/' + total, 'loading');
+    }
+    setS('c-status', '✅ 完成：可用 ' + alive + ' · 失效 ' + (done - alive) + ' · 共 ' + done + '（已入库登记）', 'ok');
+  } catch (e) { setS('c-status', '❌ ' + e.message, 'error'); }
+  finally { setBtn('c-go', false, '批量检测'); }
+}
+function checkRow(r) {
+  const d = document.createElement('div'); d.className = 'crow';
+  d.innerHTML = '<span>' + (r.ok ? '✅' : '❌') + '</span><span class="em">' + esc(r.email || '') + '</span><span class="' + (r.ok ? 's-alive' : 's-dead') + '">' + (r.ok ? ('收件 ' + (r.inbox ?? '?')) : esc((r.error || '').slice(0, 40))) + '</span>';
+  return d;
+}
+
+// ── helpers ──────────────────────────────────────────────────────────────────
+function setS(id, text, cls) { const e = $(id); e.textContent = text; e.className = 'status' + (cls ? ' ' + cls : ''); }
+function setBtn(id, busy, label) { const b = $(id); b.disabled = busy; if (label) b.textContent = label; }
+let tt; function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 1400); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c])); }
+function fromName(f) { if (!f) return '（未知）'; const m = f.match(/^\s*"?([^"<]+?)"?\s*</); return (m ? m[1] : f).trim(); }
+function fmt(iso, full) { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return iso; return full ? d.toLocaleString() : d.toLocaleDateString(); }
+function fmtSize(n) { if (n == null) return '?'; if (n < 1024) return n + 'B'; if (n < 1048576) return (n / 1024).toFixed(1) + 'KB'; return (n / 1048576).toFixed(1) + 'MB'; }
+
+init();
+</script>
+</body></html>

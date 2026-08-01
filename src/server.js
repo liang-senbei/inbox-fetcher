@@ -26,7 +26,7 @@ import { num, parseSince } from './util.js';
 import { accountFromCard, accountFromQuery, accountFromFields, typesInfo } from './account.js';
 import { ImapProvider } from './imap-provider.js';
 import { stripContent } from './normalize.js';
-import { recordChecks, recordCheck, queryAccounts, accountStats } from './db.js';
+import { recordChecks, recordCheck } from './db.js';
 
 const DEFAULT_LIMIT = 20;
 const REQUEST_TIMEOUT_MS = 45000;
@@ -363,14 +363,6 @@ async function handle(req, res) {
     if (!tokenOk(req, query)) return sendJson(res, 401, { ok: false, error: 'unauthorized — missing or invalid API token' });
     return handleCheck(req, res, query);
   }
-  // Account registry: the /accounts page is a static shell (no data in it); the
-  // data endpoint below is token-gated.
-  if (rawPath === '/accounts' && req.method === 'GET') return sendHtml(res, ACCOUNTS_HTML);
-  if (rawPath === '/api/accounts') {
-    if (!tokenOk(req, query)) return sendJson(res, 401, { ok: false, error: 'unauthorized — missing or invalid API token' });
-    const data = queryAccounts({ type: query.type, status: query.status, q: query.q, limit: query.limit, offset: query.offset });
-    return sendJson(res, 200, { ok: true, stats: accountStats(), ...data });
-  }
   if (rawPath === '/favicon.ico') {
     res.writeHead(204);
     return res.end();
@@ -446,7 +438,6 @@ export function startServer(port = num(process.env.PORT, 8787)) {
 
 // ── web form (served from src/index.html; self-contained, theme-aware) ──────
 const INDEX_HTML = fs.readFileSync(new URL('./index.html', import.meta.url), 'utf8');
-const ACCOUNTS_HTML = fs.readFileSync(new URL('./accounts.html', import.meta.url), 'utf8');
 
 // Run when invoked directly (npm run serve / node src/server.js).
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

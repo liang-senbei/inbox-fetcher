@@ -1,0 +1,11 @@
+{
+  "appId": "com.omggrow.inboxfetcher",
+  "appName": "Inbox Fetcher",
+  "webDir": "www",
+  "plugins": {
+    "CapacitorHttp": { "enabled": true }
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}
