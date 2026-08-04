@@ -42,6 +42,7 @@ export class ImapProvider {
       throw err;
     }
     const client = new ImapFlow({
+      proxy: process.env.IMAP_PROXY || undefined,
       host: this.account.host,
       port: this.account.port,
       secure: this.account.secure !== false,
