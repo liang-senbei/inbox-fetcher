@@ -52,6 +52,12 @@ export class ImapProvider {
       // sibling project found this necessary for reliable connects.
       tls: { rejectUnauthorized: false },
     });
+    // Transient TLS/socket errors (common via SOCKS proxy, e.g. 'bad record mac')
+    // arrive as an 'error' event; an unhandled one crashes the whole process.
+    client.on('error', (err) => {
+      console.error('imap client error ignored: ' + (err && (err.code || err.message) || err));
+      try { client.close(); } catch { /* already closed */ }
+    });
     try {
       await client.connect();
     } catch (e) {
