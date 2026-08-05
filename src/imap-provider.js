@@ -177,6 +177,18 @@ export class ImapProvider {
     }
   }
 
+  // Path of the account's Junk/Spam folder (SPECIAL-USE \Junk), or null.
+  async junkFolderPath() {
+    const list = await this.listFolders();
+    const j = list.find((f) => f.specialUse === '\\Junk');
+    return j ? j.path : null;
+  }
+
+  // Stream messages from an explicit list of folders (caller de-dupes).
+  async *streamFolders(paths, opts = {}) {
+    for (const fp of paths) yield* this.messages(fp, opts);
+  }
+
   async _resolveFolders(folderPath) {
     if (!folderPath || folderPath === '*' || folderPath === '[ALL]') {
       return (await this.listFolders()).map((f) => f.path);

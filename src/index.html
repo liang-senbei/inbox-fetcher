@@ -203,6 +203,7 @@
       <div><label for="folder" data-i18n="folder"></label><input id="folder" value="INBOX"></div>
       <div><label for="limit" data-i18n="limit"></label><input id="limit" value="20" inputmode="numeric"></div>
     </div>
+    <label class="chk" style="display:flex;align-items:center;gap:8px;margin-top:12px;cursor:pointer;font-weight:600"><input type="checkbox" id="incl_spam" checked style="width:auto;margin:0"> <span data-i18n="incl_spam"></span></label>
     <div class="hint" id="hint"></div>
     <button class="go" id="go"><span id="go-label"></span></button>
   </div>
@@ -241,7 +242,7 @@ const I18N = {
     subtitle: "One inbox for mail.com · Outlook · Gmail",
     email: "Email address", password: "Password", app_password: "App password",
     refresh_token: "refresh_token (OAuth — optional)", client_id: "client_id (OAuth — optional)",
-    folder: "Folder", limit: "Show newest", fetch: "Fetch mail",
+    folder: "Folder", incl_spam: "Include Spam folder", limit: "Show newest", fetch: "Fetch mail",
     fetching: "Reaching the mailbox…", empty: "No messages in ", errTitle: "Couldn’t read the mailbox.",
     authHint: "Google rejected the login. Likely: 2-Step Verification is off, the app password is wrong or revoked, or the account is locked/banned. Turn on 2FA and generate a fresh app password.",
     netErr: "Network error.", messages: "messages", footer: "Unified IMAP reader · fields at",
@@ -258,7 +259,7 @@ const I18N = {
     subtitle: "一个收件箱：mail.com · Outlook · Gmail",
     email: "邮箱地址", password: "密码", app_password: "应用专用密码（app password）",
     refresh_token: "refresh_token（OAuth，可选）", client_id: "client_id（OAuth，可选）",
-    folder: "文件夹", limit: "显示最新", fetch: "收取邮件",
+    folder: "文件夹", incl_spam: "含垃圾箱", limit: "显示最新", fetch: "收取邮件",
     fetching: "正在连接邮箱…", empty: "没有邮件：", errTitle: "读取邮箱失败。",
     authHint: "Google 拒绝了登录。常见原因：没开两步验证 / 应用专用密码填错或已失效 / 账号被锁定或封禁。请开启两步验证后重新生成应用专用密码。",
     netErr: "网络错误。", messages: "封邮件", footer: "统一 IMAP 收件器 · 字段见",
@@ -404,7 +405,9 @@ function nameOnly(from){ const m = String(from||'').match(/^\s*"?([^"<]+?)"?\s*<
 function relTime(iso){ if(!iso) return ''; const d=new Date(iso), now=new Date(), s=(now-d)/1000; if(s<60)return 'now'; if(s<3600)return Math.floor(s/60)+'m'; if(s<86400)return Math.floor(s/3600)+'h'; if(s<604800)return Math.floor(s/86400)+'d'; return d.toLocaleDateString(undefined,{month:'short',day:'numeric'}); }
 
 el('go').onclick = async () => {
-  const body = { email_type: current, email: el('email').value.trim(), folder: el('folder').value.trim() || 'INBOX', limit: el('limit').value.trim() || '20' };
+  let folderVal = el('folder').value.trim() || 'INBOX';
+  if(el('incl_spam') && el('incl_spam').checked && folderVal.toUpperCase() === 'INBOX') folderVal = 'INBOX+SPAM';
+  const body = { email_type: current, email: el('email').value.trim(), folder: folderVal, limit: el('limit').value.trim() || '20' };
   for(const id of ['password','app_password','refresh_token','client_id']){ const n = el(id); if(n && n.value.trim()) body[id] = n.value.trim(); }
   if(!body.email){ el('email').focus(); return; }
   const out = el('out'), btn = el('go');
