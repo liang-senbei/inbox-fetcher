@@ -166,6 +166,10 @@
   .barfill{height:100%; background:linear-gradient(90deg,var(--accent),var(--accent-2)); border-radius:20px; transition:width .3s}
   .expgrp{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:12px; font-size:13px; color:var(--muted)}
   .expgrp .ckbtn{padding:5px 13px; font-size:12px}
+  .downloads{display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:9px; margin:22px 0 2px}
+  .dl-label{width:100%; text-align:center; font-size:12.5px; color:var(--muted); margin-bottom:3px}
+  .dl-btn{display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:600; color:var(--accent); background:var(--surface); border:1.4px solid var(--border); padding:9px 15px; border-radius:11px; transition:.16s; box-shadow:var(--shadow)}
+  .dl-btn:hover{border-color:var(--accent); background:var(--accent-soft); transform:translateY(-1px)}
 </style></head>
 <body><div class="wrap">
   <header>
@@ -218,6 +222,8 @@
 
   <div class="feed" id="out"></div>
 
+  <div class="downloads" id="downloads"></div>
+
   <footer>
     <span data-i18n="footer"></span> <a href="/api/types">/api/types</a><br>
     <code>GET /api/&lt;email&gt;----&lt;secret&gt;?email_type=&lt;type&gt;</code>
@@ -245,7 +251,7 @@ const I18N = {
     folder: "Folder", incl_spam: "Include Spam folder", limit: "Show newest", fetch: "Fetch mail",
     fetching: "Reaching the mailbox…", empty: "No messages in ", errTitle: "Couldn’t read the mailbox.",
     authHint: "Google rejected the login. Likely: 2-Step Verification is off, the app password is wrong or revoked, or the account is locked/banned. Turn on 2FA and generate a fresh app password.",
-    netErr: "Network error.", messages: "messages", footer: "Unified IMAP reader · fields at",
+    netErr: "Network error.", messages: "messages", footer: "Unified IMAP reader · fields at", download: "Download desktop app",
     langBtn: "中",
     from_l: "From", to_l: "To", date_l: "Date", attachments_l: "Attachments", noBody: "(no text content)",
     recent: "Recent",
@@ -262,7 +268,7 @@ const I18N = {
     folder: "文件夹", incl_spam: "含垃圾箱", limit: "显示最新", fetch: "收取邮件",
     fetching: "正在连接邮箱…", empty: "没有邮件：", errTitle: "读取邮箱失败。",
     authHint: "Google 拒绝了登录。常见原因：没开两步验证 / 应用专用密码填错或已失效 / 账号被锁定或封禁。请开启两步验证后重新生成应用专用密码。",
-    netErr: "网络错误。", messages: "封邮件", footer: "统一 IMAP 收件器 · 字段见",
+    netErr: "网络错误。", messages: "封邮件", footer: "统一 IMAP 收件器 · 字段见", download: "下载桌面版",
     langBtn: "EN",
     from_l: "发件人", to_l: "收件人", date_l: "时间", attachments_l: "附件", noBody: "（无正文内容）",
     recent: "最近",
@@ -448,9 +454,11 @@ function openDetail(m){
   const box = el('d-body'); box.innerHTML = '';
   if(m.html){
     const f = document.createElement('iframe');
-    f.setAttribute('sandbox','');                  // no scripts / no same-origin → render email HTML safely
+    // Allow links to open (OS browser via the desktop shell, or a new tab on
+    // web) while still NO scripts / NO same-origin → email HTML stays inert.
+    f.setAttribute('sandbox','allow-popups allow-popups-to-escape-sandbox');
     f.setAttribute('referrerpolicy','no-referrer');
-    f.srcdoc = m.html;
+    f.srcdoc = '<base target="_blank">' + m.html;
     box.appendChild(f);
   } else if((m.text||'').trim()){
     const d = document.createElement('div'); d.className='dtext'; d.textContent = m.text; box.appendChild(d);
@@ -554,6 +562,27 @@ el('check-go').onclick = async () => {
   }catch(e){ el('check-rows').insertAdjacentHTML('afterbegin', '<div class="err">'+esc(String(e))+'</div>'); }
   finally{ btn.disabled = false; el('check-label').textContent = t('checkBtn'); }
 };
+async function loadDownloads(){
+  const box = el('downloads'); if(!box) return;
+  const repo = 'liang-senbei/inbox-fetcher';
+  try{
+    const rel = await (await fetch('https://api.github.com/repos/'+repo+'/releases/latest')).json();
+    const A = rel.assets || [];
+    const url = (re) => { const a = A.find(x => re.test(x.name)); return a ? a.browser_download_url : null; };
+    const items = [
+      ['Windows', url(/setup.*\.exe$/i) || url(/\.exe$/i), '🪟'],
+      ['macOS',   url(/\.dmg$/i), '🍎'],
+      ['Linux',   url(/\.AppImage$/i) || url(/\.deb$/i), '🐧'],
+      ['Android', url(/\.apk$/i), '🤖'],
+    ].filter(x => x[1]);
+    if(!items.length) throw 0;
+    box.innerHTML = '<div class="dl-label">'+esc(t('download'))+(rel.tag_name?' · '+esc(rel.tag_name):'')+'</div>' +
+      items.map(([n,u,ic]) => '<a class="dl-btn" href="'+esc(u)+'" target="_blank" rel="noopener">'+ic+' '+esc(n)+'</a>').join('');
+  }catch(e){
+    box.innerHTML = '<a class="dl-btn" href="https://github.com/'+repo+'/releases/latest" target="_blank" rel="noopener">⬇ '+esc(t('download'))+'</a>';
+  }
+}
+loadDownloads();
 loadTypes();
 </script>
 </body></html>
