@@ -365,6 +365,31 @@ async function resolveAccount(req, rawPath, query) {
   return { account: accountFromCard(type, blob), extra: {} };
 }
 
+// Delete one message by UID (credentials per request, like /api/mail).
+async function handleDelete(req, res, query) {
+  let account, body;
+  try {
+    body = req.method === 'POST' ? await readJsonBody(req) : {};
+    account = accountFromQuery({ ...query, ...body });
+  } catch (e) {
+    return sendError(res, e);
+  }
+  const folder = body.folder || query.folder || 'INBOX';
+  const uid = Number(body.uid ?? query.uid);
+  if (!uid || !Number.isFinite(uid))
+    return sendJson(res, 400, { ok: false, error: 'missing or invalid uid' });
+  const provider = new ImapProvider(account);
+  try {
+    await provider.connect();
+    const r = await withTimeout(provider.deleteMessage(folder, uid), REQUEST_TIMEOUT_MS, 'delete');
+    return sendJson(res, 200, { ok: true, uid, folder, ...r });
+  } catch (e) {
+    return sendError(res, e);
+  } finally {
+    await provider.disconnect();
+  }
+}
+
 // ── router ────────────────────────────────────────────────────────────────
 async function handle(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -378,6 +403,10 @@ async function handle(req, res) {
   if (rawPath === '/api/check') {
     if (!tokenOk(req, query)) return sendJson(res, 401, { ok: false, error: 'unauthorized — missing or invalid API token' });
     return handleCheck(req, res, query);
+  }
+  if (rawPath === '/api/delete') {
+    if (!tokenOk(req, query)) return sendJson(res, 401, { ok: false, error: 'unauthorized — missing or invalid API token' });
+    return handleDelete(req, res, query);
   }
   if (rawPath === '/favicon.ico') {
     res.writeHead(204);

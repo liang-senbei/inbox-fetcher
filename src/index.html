@@ -129,6 +129,9 @@
   .detail .drow b{color:var(--text); font-weight:600}
   .detail .dclose{position:absolute; top:14px; right:14px; width:32px; height:32px; border-radius:9px; border:1px solid var(--border); background:var(--surface-2); color:var(--muted); cursor:pointer; font-size:19px; line-height:1; display:grid; place-items:center; transition:.15s}
   .detail .dclose:hover{color:var(--text); transform:translateY(-1px)}
+  .detail .ddel{position:absolute; top:14px; right:54px; height:32px; padding:0 12px; border-radius:9px; border:1px solid color-mix(in srgb, var(--danger) 40%, var(--border)); background:var(--surface-2); color:var(--danger); cursor:pointer; font:inherit; font-size:12.5px; font-weight:700; transition:.15s}
+  .detail .ddel:hover{background:color-mix(in srgb, var(--danger) 14%, var(--surface)); transform:translateY(-1px)}
+  .detail .ddel:disabled{opacity:.55; cursor:default}
   .detail .dbody{flex:1; overflow:auto; padding:14px 18px}
   .detail iframe{width:100%; min-height:62vh; border:0; background:#fff; border-radius:10px}
   .detail .dtext{white-space:pre-wrap; word-break:break-word; font-size:13.5px; line-height:1.6; color:var(--text); margin:0}
@@ -234,6 +237,7 @@
 <aside class="detail" id="detail" aria-hidden="true">
   <div class="dhead">
     <button class="dclose" id="dclose" aria-label="Close">×</button>
+    <button class="ddel" id="ddel" data-i18n="delete"></button>
     <h2 class="dsubj" id="d-subj"></h2>
     <div class="drow"><b data-i18n="from_l"></b>: <span id="d-from"></span></div>
     <div class="drow" id="d-to-row"><b data-i18n="to_l"></b>: <span id="d-to"></span></div>
@@ -253,7 +257,7 @@ const I18N = {
     authHint: "Google rejected the login. Likely: 2-Step Verification is off, the app password is wrong or revoked, or the account is locked/banned. Turn on 2FA and generate a fresh app password.",
     netErr: "Network error.", messages: "messages", footer: "Unified IMAP reader · fields at", download: "Download desktop app",
     langBtn: "中",
-    from_l: "From", to_l: "To", date_l: "Date", attachments_l: "Attachments", noBody: "(no text content)",
+    from_l: "From", to_l: "To", date_l: "Date", attachments_l: "Attachments", noBody: "(no text content)", delete: "Delete", confirmDelete: "Move this email to Trash?",
     recent: "Recent",
     cardImport: "Paste a card", parse: "Parse", example: "format", cardPh: "e.g. email----password----refresh_token----client_id",
     tabFetch: "Fetch mail", tabCheck: "Batch check", checkLabel: "Paste accounts — one per line: email password", checkBtn: "Check all", checking: "Checking…", aliveWord: "usable", copyAlive: "Copy usable", exportAlive: "Export usable", exportDead: "Export failed", checkPh: "email password\n...",
@@ -270,7 +274,7 @@ const I18N = {
     authHint: "Google 拒绝了登录。常见原因：没开两步验证 / 应用专用密码填错或已失效 / 账号被锁定或封禁。请开启两步验证后重新生成应用专用密码。",
     netErr: "网络错误。", messages: "封邮件", footer: "统一 IMAP 收件器 · 字段见", download: "下载桌面版",
     langBtn: "EN",
-    from_l: "发件人", to_l: "收件人", date_l: "时间", attachments_l: "附件", noBody: "（无正文内容）",
+    from_l: "发件人", to_l: "收件人", date_l: "时间", attachments_l: "附件", noBody: "（无正文内容）", delete: "删除", confirmDelete: "把这封邮件移到垃圾箱？",
     recent: "最近",
     cardImport: "卡密一键解析", parse: "解析", example: "示例", cardPh: "粘贴卡密，如 email----密码----refresh_token----client_id",
     tabFetch: "收件", tabCheck: "批量验号", checkLabel: "粘贴账号——每行：邮箱 密码", checkBtn: "批量检测", checking: "检测中…", aliveWord: "可用", copyAlive: "复制可用账号", exportAlive: "导出可用", exportDead: "导出失效", checkPh: "邮箱 密码，一行一个…",
@@ -444,8 +448,10 @@ el('go').onclick = async () => {
 };
 function fmtSize(n){ if(n<1024)return n+' B'; if(n<1048576)return (n/1024).toFixed(0)+' KB'; return (n/1048576).toFixed(1)+' MB'; }
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-function openDetail(m){
+let detailCtx = null;
+function openDetail(m, idx){
   if(!m) return;
+  detailCtx = { m, idx };
   el('d-subj').textContent = m.subject || '(no subject)';
   el('d-from').textContent = m.from || '';
   el('d-to').textContent = m.to || '';
@@ -473,9 +479,28 @@ function openDetail(m){
   el('overlay').classList.add('open'); el('detail').classList.add('open'); el('detail').setAttribute('aria-hidden','false');
 }
 function closeDetail(){ el('overlay').classList.remove('open'); el('detail').classList.remove('open'); el('detail').setAttribute('aria-hidden','true'); }
-el('out').addEventListener('click', e => { const c = e.target.closest('.msg'); if(c && c.dataset.i != null) openDetail(lastMessages[+c.dataset.i]); });
+el('out').addEventListener('click', e => { const c = e.target.closest('.msg'); if(c && c.dataset.i != null) openDetail(lastMessages[+c.dataset.i], +c.dataset.i); });
 el('overlay').addEventListener('click', closeDetail);
 el('dclose').addEventListener('click', closeDetail);
+async function deleteCurrent(){
+  if(!detailCtx || !detailCtx.m || detailCtx.m.uid == null) return;
+  const m = detailCtx.m, idx = detailCtx.idx;
+  if(!confirm(t('confirmDelete'))) return;
+  const body = { email_type: current, email: el('email').value.trim(), folder: m.folder || 'INBOX', uid: m.uid };
+  for(const id of ['password','app_password','refresh_token','client_id']){ const n = el(id); if(n && n.value.trim()) body[id] = n.value.trim(); }
+  const btn = el('ddel'); if(btn) btn.disabled = true;
+  try{
+    const r = await fetch('/api/delete', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    const j = await r.json();
+    if(j.ok){
+      closeDetail();
+      const node = el('out').querySelector('.msg[data-i="'+idx+'"]'); if(node) node.remove();
+      if(lastMessages[idx]) lastMessages[idx] = null;
+    } else { alert(j.error || 'delete failed'); }
+  }catch(e){ alert(String(e)); }
+  finally{ if(btn) btn.disabled = false; }
+}
+el('ddel') && el('ddel').addEventListener('click', deleteCurrent);
 document.addEventListener('keydown', e => { if(e.key==='Escape') closeDetail(); });
 el('recent').addEventListener('click', e => {
   const chip = e.target.closest('.rchip'); if(!chip) return;

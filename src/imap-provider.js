@@ -196,6 +196,32 @@ export class ImapProvider {
     return [folderPath];
   }
 
+  // Path of the account's Trash folder (SPECIAL-USE \Trash), or null.
+  async _trashPath() {
+    const list = await this.listFolders();
+    const t = list.find((f) => f.specialUse === '\\Trash');
+    return t ? t.path : null;
+  }
+
+  // Delete one message by UID. Prefer MOVING it to Trash (recoverable, and the
+  // only real "delete" on Gmail); fall back to a hard \Deleted+expunge when the
+  // account has no Trash folder.
+  async deleteMessage(folderPath, uid) {
+    this._assertConnected();
+    const trash = await this._trashPath();
+    const lock = await this.client.getMailboxLock(folderPath || 'INBOX');
+    try {
+      if (trash && trash !== folderPath) {
+        await this.client.messageMove(uid, trash, { uid: true });
+        return { moved: trash };
+      }
+      await this.client.messageDelete(uid, { uid: true });
+      return { expunged: true };
+    } finally {
+      lock.release();
+    }
+  }
+
   _assertConnected() {
     if (!this.client) throw new Error(`${this.name}: not connected — call connect() first`);
   }
